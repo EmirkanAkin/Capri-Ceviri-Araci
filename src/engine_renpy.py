@@ -19,6 +19,8 @@ import urllib.error
 import urllib
 import zipfile
 import zlib
+
+from engine_common import interjection_only, localize_interjection
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -2776,6 +2778,8 @@ def translate_templates(
     for source in unique:
         if not PROTECTED.sub("", source).strip():
             cache[source] = source
+        elif interjection_only(source):     # "Oh...", "Hmm", "*Smnch*": modele gitmez, eski (yanlış) çeviri de ezilir
+            cache[source] = localize_interjection(source, target_lang)
         elif not re.search(r"[^\W\d_]", source):
             cache[source] = source
         elif source not in cache and re.fullmatch(

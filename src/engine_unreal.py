@@ -17,6 +17,8 @@ from pylocres import LocresFile
 
 import cloud_providers
 from engine_common import (
+    interjection_only,
+    localize_interjection,
     Glossary,
     LogFn,
     ProgressFn,
@@ -310,6 +312,8 @@ def translate_texts_unreal(
     for s in unique_sources:
         if not re.search(r"[A-Za-z]", s):
             cache[s] = s
+        elif interjection_only(s):      # ünlemler modele gitmez: Türkçede sabit tablo (Hmm → Hımm), yoksa aynen
+            cache[s] = localize_interjection(s, target_lang)
 
     missing = [s for s in unique_sources if s not in cache]
     log(f"Toplam benzersiz: {len(unique_sources)} | Önbellekte: {len(unique_sources) - len(missing)} | Çevrilecek: {len(missing)}")

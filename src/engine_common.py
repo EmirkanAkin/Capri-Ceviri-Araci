@@ -120,6 +120,96 @@ _COMMON_ENGLISH_WORDS = {
 # Metin Maskeleme
 # ═══════════════════════════════════════════════════════════════════════════════
 
+# Yalnızca ünlem / ses yansımasından oluşan satırlar ("Oh...", "Hmm", "*Smnch*", "A-ah!") modele gönderilmez: modeller
+# bunlara bağlamsız anlam yükler (bir oyunda "Oh..." 57 yerde "Eyvallah" olmuştu) ve önbellek tek hatayı her yere
+# çoğaltır. Türkçede sabit bir tabloyla yazılır (Hmm → Hımm, Huh? → Ha?), diğer dillerde olduğu gibi kalır.
+_SOUNDS = frozenset("""
+oh ah aha uh uhm um umm er erm eh ehm hm hmn hmph mhm mh m mn mmh ha haha hahaha hahahaha hehe heh hah huh
+ugh argh arg agh ng ngh nh gh uf ufh pf pft pfft psst ps tsk ts shh sh oho ohoho uhuh ow oof ooh hmf hmpf phew whew
+muah mwah mua ahn ahm ahh uah aeh aey aynh aumh mnh hng ahem te tehe
+""".split())
+_TAG_OR_VAR = re.compile(r"\{[^{}]*\}|\[[^\[\]]*\]|<[^<>]*>")
+
+
+def _collapse_repeats(word: str) -> str:
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+def interjection_only(text: str) -> bool:
+    """Satır yalnızca ünlem ve ses yansımasından mı oluşuyor? (etiketler ve [değişken]ler sayılmaz)"""
+    words = re.findall(r"[^\W\d_]+", _TAG_OR_VAR.sub(" ", text or ""))
+    if not words or any(not w.isascii() for w in words):
+        return False
+    sound = False
+    for word in words:
+        low = word.lower()
+        if len(low) == 1:                       # kekeleme ("a-ah") nötr sayılır; tek başına "I" çevrilir
+            continue
+        collapsed = _collapse_repeats(low)
+        if collapsed in _SOUNDS or low in _SOUNDS or not re.search(r"[aeiouy]", low):
+            sound = True
+            continue
+        if re.fullmatch(r"(?:ha|he|hi){2,}h?", collapsed) or re.fullmatch(r"(?:h?m+h?)+n?", collapsed):
+            sound = True
+            continue
+        return False
+    return sound
+
+
+def _turkish_sound(word: str, after: str, moan: bool = False) -> str:
+    """Tek bir ünlem sözcüğünün Türkçe yazımı. after: sözcükten sonraki ilk noktalama ("Uh?" / "Uh!" ayrımı);
+    moan: yıldızlar arasında (*Uh*) — ses efekti / inleme, duraksama değil."""
+    low = word.lower()
+    c = _collapse_repeats(low)
+    if re.fullmatch(r"h+m+", low):                       # Hmm → Hımm
+        out = "hı" + "m" * low.count("m")
+    elif re.fullmatch(r"h+m+n+", low):
+        out = "hım"
+    elif c == "oh":                                      # Oh... → Ah..., Ohh → Ahh
+        out = low.replace("o", "a")
+    elif c == "uh" and moan:                             # *Uhh* → *Ahh*
+        out = low.replace("u", "a")
+    elif c == "uh":                                      # Uh? → Hı?  Uh! → Ah!  Uh... → Ee...
+        out = "hı" if after == "?" else "ah" if after == "!" else "e" * max(2, len(low))
+    elif c == "eh" and after == "?":                     # Eh? → Ha?
+        out = "ha"
+    elif c in ("uhm", "um", "erm", "er", "ehm", "em"):   # Erm... → Eee...
+        out = "e" * max(2, min(4, len(low)))
+    elif c == "huh":
+        out = "ha" if after in ("?", "!") else "hıh"
+    elif c in ("mhm", "uhuh", "uhu"):
+        out = "hı hı"
+    elif c in ("sh", "ps", "pst"):                       # Shhh → Şşşt
+        out = "ş" * max(2, low.count("h")) + "t"
+    elif c in ("ugh", "phew", "whew", "of"):
+        out = "of"
+    elif c in ("argh", "arg", "agh"):
+        out = "ahh"
+    elif c == "ow":
+        out = "ay"
+    else:
+        return word
+    if word.isupper() and len(word) > 1:
+        return out.upper()
+    return out[0].upper() + out[1:] if word[0].isupper() else out
+
+
+def localize_interjection(text: str, target_lang: str) -> str:
+    """Ünlem satırının hedef dildeki hâli: Türkçede sabit tabloyla, diğer dillerde aynen (etiketler korunur)."""
+    if target_lang != "tr":
+        return text
+    parts = re.split(r"(\{[^{}]*\}|\[[^\[\]]*\]|<[^<>]*>)", text)
+
+    def convert(segment: str) -> str:
+        def repl(m: re.Match) -> str:
+            rest = segment[m.end():].lstrip(" .…")
+            moan = segment[:m.start()].count("*") % 2 == 1      # açık bir *…* içinde
+            return _turkish_sound(m.group(0), rest[:1], moan)
+        return re.sub(r"[A-Za-z]+", repl, segment)
+
+    return "".join(p if i % 2 else convert(p) for i, p in enumerate(parts))
+
+
 def mask_text(text: str, pattern: re.Pattern) -> tuple[str, list[str]]:
     """Korunan belirteçleri XPH###X maskeleriyle değiştir."""
     values: list[str] = []
