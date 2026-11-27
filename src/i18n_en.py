@@ -1118,4 +1118,7 @@ EN = {
     # ── yeni metinler ──
     "Oyunun fontunda {0} yok; çeviri yazılırken yalnızca bu harfler için açık lisanslı bir yedek font (Noto Sans) eklenir, oyunun kendi fontu aynen kalır. Yedekler'den geri alınabilir.": "The game's font lacks {0}; when the translation is written, an openly licensed fallback font (Noto Sans) is added for just these letters and the game's own font stays as is. It can be undone from Backups.",
     "Yedek fontla": "With fallback font",
+    # ── yeni metinler ──
+    "Başka modellerle karşılaştır": "Compare with other models",
+    "Hazır motorlarla çevriliyor…": "Translating with the ready engines…",
 }

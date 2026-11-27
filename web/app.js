@@ -791,6 +791,7 @@ async function loadEditor(reset) {
   $("#editorTitle").textContent = active ? active.title : "Çevirileri düzenle";
   $("#qualityBtn").classList.toggle("hidden", !active);
   if (!active) { box.innerHTML = `<div class="empty">Editörü kullanmak için önce kütüphaneden bir proje aç.</div>`; return; }
+  if (S.editor) S.editor.compare = null;     // satırlar yeniden yüklenince açık karşılaştırma kapanır
   const sources = (await call("editor_sources")) || [];
   const reviewTotal = sources.reduce((a, s) => a + s.review, 0);
   $("#reviewCount").textContent = reviewTotal;
@@ -816,8 +817,9 @@ function renderEditor() {
     return `<div class="trow ${it.flag ? "flag" : ""} ${it.src in ed.dirty ? "dirty" : ""}">
       <div class="cell-src selectable">${highlightTags(it.src)}</div>
       <div class="cell-tr"><textarea rows="1" data-edit="${i}" spellcheck="false">${esc(value)}</textarea></div>
-      <div class="cell-act">${it.flag ? `<span title="${esc((it.why || []).map((w) => I18N.t(w)).join(" · ") || I18N.t("İncelenmeli"))}" style="color:var(--warn)">${icon("alert")}</span>` : ""}</div>
-      ${it.flag && (it.why || []).length ? `<div class="cell-why">${esc(it.why.map((w) => I18N.t(w)).join(" · "))}</div>` : ""}</div>`;
+      <div class="cell-act">${it.flag ? `<span title="${esc((it.why || []).map((w) => I18N.t(w)).join(" · ") || I18N.t("İncelenmeli"))}" style="color:var(--warn)">${icon("alert")}</span>` : ""}<button class="sq ed-cmp" data-cmp="${i}" title="Başka modellerle karşılaştır">${icon("swap")}</button></div>
+      ${it.flag && (it.why || []).length ? `<div class="cell-why">${esc(it.why.map((w) => I18N.t(w)).join(" · "))}</div>` : ""}
+      ${ed.compare && ed.compare.i === i ? compareBox(ed.compare) : ""}</div>`;
   }).join("");
   const reviewable = ed.items.some((it) => it.flag) || ((ed.sources.find((s) => s.model === ed.model) || {}).review > 0);
   $("#editorBody").innerHTML = `
@@ -835,6 +837,16 @@ function renderEditor() {
     <div class="table"><div class="trow head"><div>Kaynak</div><div>Çeviri</div><div></div></div>${rows || `<div class="empty" style="margin:16px;border:0">Eşleşen satır yok.</div>`}</div>
     ${ed.items.length < ed.total ? `<div class="more"><button class="btn" id="edMore">Daha fazla yükle (${fmt(ed.total - ed.items.length)} kaldı)</button></div>` : ""}`;
   $$("#editorBody textarea").forEach(autoGrow);
+}
+
+/* Editör: bir satırı birkaç motorla karşılaştır, beğendiğini seç */
+function compareBox(c) {
+  if (c.loading) return `<div class="cmp-box"><span class="spinner"></span> Hazır motorlarla çevriliyor…</div>`;
+  return `<div class="cmp-box">${c.results.map((r, k) => `<div class="cmp-row ${r.ok ? "" : "bad"}">
+      <div class="cmp-head"><b>${esc(r.model)}</b>${r.ok && r.latency ? `<span>${fmt((r.latency / 1000).toFixed(1))} sn</span>` : ""}</div>
+      <div class="cmp-text">${r.ok ? highlightTags(r.text) : esc(r.text)}</div>
+      ${r.ok ? `<button class="btn sm" data-cmp-use="${k}">${icon("check")}Kullan</button>` : ""}</div>`).join("")}
+    <button class="btn sm ghost" data-cmp-close>Kapat</button></div>`;
 }
 
 function autoGrow(el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }
@@ -1708,6 +1720,22 @@ $("#editorBody").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button");
   if (!btn || !S.editor) return;
   const ed = S.editor;
+  if (btn.dataset.cmp !== undefined) {
+    const i = Number(btn.dataset.cmp), src = ed.items[i].src;
+    ed.compare = { i, src, loading: true, results: [] };
+    renderEditor();
+    const results = (await call("editor_compare", src)) || [];
+    if (ed.compare && ed.compare.i === i) { ed.compare = { i, src, loading: false, results }; renderEditor(); }
+    return;
+  }
+  if (btn.dataset.cmpUse !== undefined && ed.compare) {
+    const r = ed.compare.results[Number(btn.dataset.cmpUse)];
+    ed.dirty[ed.compare.src] = r.text;          // kaydedilene kadar yalnızca işaretli değişiklik
+    ed.compare = null;
+    renderEditor();
+    return;
+  }
+  if (btn.dataset.cmpClose !== undefined) { ed.compare = null; renderEditor(); return; }
   if (btn.id === "edReview") { ed.onlyReview = !ed.onlyReview; loadEditor(true); }
   if (btn.id === "edMore") { ed.offset = ed.items.length; loadEditor(false); }
   if (btn.id === "edSave") {

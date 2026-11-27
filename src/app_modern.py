@@ -3391,6 +3391,44 @@ class CapriBridge:
         self._editor_fold = (cache, folded)
         return folded
 
+    def _ready_engines(self) -> List[str]:
+        """Şu an kullanılabilen çeviri motorları (anahtarı girilmiş bulut motorları, indirilmiş yerel modeller); seçili
+        motor başta. Ollama'nın açık olup olmadığı yavaş denetlendiği için yalnızca seçiliyse eklenir."""
+        s, cfg = self._settings, prov.load_provider_config()
+        out: List[str] = [s["model"]]
+        if cfg.gemini_keys:
+            out.append("gemini")
+        out += [m for m in CLOUD_MODELS if getattr(cfg, f"{m}_key", "")]
+        out += [m for m in cloud_providers.ALL if cloud_providers.configured(cfg, m)]
+        try:
+            import local_llm
+            if local_llm.server_exe() is not None and any(local_llm.model_installed(m["id"]) for m in local_llm.CATALOG):
+                out.append("local")
+        except Exception:   # noqa: BLE001
+            pass
+        for kind in ("opus", "nllb"):
+            if kind == "opus" and s["target"] != "tr":
+                continue
+            status = prov.get_offline_model_status(kind)
+            runtime = gpu_runtime.ct2_ready() if status.get("backend") == "ct2" else gpu_runtime.ready()
+            if status["is_ready"] and runtime:
+                out.append(kind)
+        return list(dict.fromkeys(out))
+
+    def editor_compare(self, source: str, limit: int = 3) -> List[Dict[str, Any]]:
+        """Bir satırı birkaç motorla aynı anda çevirir (Editör'de "Karşılaştır"): seçili motor + hazır diğerleri."""
+        import concurrent.futures
+        engines = self._ready_engines()[:max(1, limit)]
+        results: Dict[str, Dict[str, Any]] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(engines)) as pool:
+            futures = {pool.submit(self.translate_text, source, "", "", model): model for model in engines}
+            for future, model in futures.items():
+                try:
+                    results[model] = future.result(timeout=120)
+                except Exception as error:   # noqa: BLE001 — bir motorun hatası diğerlerini engellemesin
+                    results[model] = {"ok": False, "text": str(error), "latency": 0, "model": MODEL_LABELS.get(model, model)}
+        return [{"id": model, **results[model]} for model in engines]
+
     def editor_save(self, model: str, changes: Dict[str, str]) -> Dict[str, Any]:
         path = self._cache_path(model)
         cache: Dict[str, str] = _read_json(path, {})
