@@ -1189,7 +1189,14 @@ function renderModels() {
       <span class="pill warn">PyTorch eksik</span></div>
     <div class="row-actions"><button class="btn lime" data-action="install-runtime" ${S.busy ? "disabled" : ""}>${icon("download")}PyTorch'u kur</button>
       <span class="status-msg">Yalnızca OPUS-MT ya da NLLB'yi kullanacaksan gerekir.</span></div>`;
-  setHtml($("#modelPanels"), "");   // OPUS-MT ve NLLB yerel model kitaplığında
+  // NVIDIA kart + CTranslate2 biçimli OPUS-MT / NLLB kurulu ama cuBLAS yoksa: ekran kartında çalıştırma önerisi
+  const ct2 = ["opus", "nllb"].some((k) => (S.models[k] || {}).is_ready && (S.models[k] || {}).backend === "ct2");
+  setHtml($("#modelPanels"), ct2 && rt.nvidia && !rt.cublas_ready ? `<section class="panel">
+    <div class="panel-head"><div><div class="panel-title">OPUS-MT ve NLLB'yi ekran kartında çalıştır</div>
+      <p class="panel-desc">Şu an işlemcide çalışıyorlar. NVIDIA'nın cuBLAS kitaplığı kurulunca toplu çeviri yaklaşık 5 kat hızlanır (RTX 5070'te 60 cümle: 4,1 sn → 0,7 sn).</p></div>
+      <span class="pill">İsteğe bağlı</span></div>
+    <div class="row-actions"><button class="btn lime" data-action="install-cublas" ${S.busy ? "disabled" : ""}>${icon("zap")}Ekran kartını kullan (≈${fmt(rt.cublas_mb || 553)} MB)</button>
+      <span class="status-msg">Bir kez indirilir; diğer yerel modelleri etkilemez.</span></div></section>` : "");
 }
 
 /* ── Metin çevirici ────────────────────────────────────────────────── */
@@ -1610,6 +1617,7 @@ document.addEventListener("click", async (ev) => {
     case "restore": call("restore_backup", path || ""); break;
     case "restore-archive": call("restore_archive"); break;
     case "install-runtime": call("install_runtime"); break;
+    case "install-cublas": call("install_cublas"); break;
     case "open-url": call("open_url", path); break;
     case "open-path": call("open_path", path); break;
     case "test-provider": testProvider(); break;

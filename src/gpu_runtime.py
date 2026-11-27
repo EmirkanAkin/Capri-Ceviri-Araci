@@ -47,8 +47,21 @@ CT2_PACKAGES: List[Tuple[str, str, str]] = [
     ("ctranslate2", "4.9.1", "ctranslate2"),
 ]
 CT2_ESTIMATE_MB = 40
+# CTranslate2'nin ekran kartında çalışması için NVIDIA cuBLAS (resmî PyPI paketi). Paketten yalnızca gereken iki DLL
+# açılır (~770 MB); NVIDIA kartı olmayanlar ve işlemcide yetinenler için hiç indirilmez.
+CUBLAS_PACKAGE = ("nvidia-cublas-cu12", "12.9.2.10")
+CUBLAS_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll")
+CUBLAS_DIR = SITE_DIR / "nvidia" / "cublas" / "bin"
+CUBLAS_DOWNLOAD_MB = 553
 LogFn = Callable[[str], None]
 ProgressFn = Callable[[int, int], None]
+
+
+def _add_dll_dir(path: Path) -> None:
+    if path.is_dir() and hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(path))
+        if str(path) not in os.environ.get("PATH", ""):     # CTranslate2 cuBLAS'ı PATH'ten de arar
+            os.environ["PATH"] = str(path) + os.pathsep + os.environ.get("PATH", "")
 
 
 def activate() -> None:
@@ -56,9 +69,42 @@ def activate() -> None:
     if SITE_DIR.is_dir() and str(SITE_DIR) not in sys.path:
         sys.path.append(str(SITE_DIR))
         importlib.invalidate_caches()
-        torch_lib = SITE_DIR / "torch" / "lib"
-        if torch_lib.is_dir() and hasattr(os, "add_dll_directory"):
-            os.add_dll_directory(str(torch_lib))
+        _add_dll_dir(SITE_DIR / "torch" / "lib")
+    if cublas_ready():
+        _add_dll_dir(CUBLAS_DIR)
+
+
+def cublas_ready() -> bool:
+    return all((CUBLAS_DIR / name).is_file() for name in CUBLAS_DLLS)
+
+
+def install_cublas(log: LogFn = print, progress: Optional[ProgressFn] = None) -> None:
+    """NVIDIA cuBLAS'ı PyPI'dan (SHA-256 doğrulamalı) indirip yalnızca gereken DLL'leri açar."""
+    name, version = CUBLAS_PACKAGE
+    meta = requests.get(PYPI_JSON.format(name=name, version=version), timeout=30, headers={"User-Agent": "Capri"}).json()
+    wheel = next((f for f in meta.get("urls", []) if str(f.get("filename", "")).endswith("win_amd64.whl")), None)
+    if not wheel:
+        raise RuntimeError(f"{name} {version} için Windows paketi bulunamadı.")
+    downloads = RUNTIME_DIR / "downloads"
+    downloads.mkdir(parents=True, exist_ok=True)
+    target = downloads / str(wheel["filename"])
+    sha = str((wheel.get("digests") or {}).get("sha256") or "")
+    if target.exists() and (not sha or _file_sha256(target) != sha.lower()):
+        target.unlink()
+    if not target.exists():
+        _download(str(wheel["url"]), target, log, progress, f"NVIDIA cuBLAS {version}", sha)
+    CUBLAS_DIR.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(target) as zf:
+        for member in zf.infolist():
+            base = member.filename.rsplit("/", 1)[-1]
+            if base in CUBLAS_DLLS:
+                with zf.open(member) as src, (CUBLAS_DIR / base).open("wb") as out:
+                    shutil.copyfileobj(src, out)
+    target.unlink(missing_ok=True)
+    if not cublas_ready():
+        raise RuntimeError("cuBLAS paketinde beklenen dosyalar yok; kurulmadı.")
+    _add_dll_dir(CUBLAS_DIR)
+    log("NVIDIA cuBLAS kuruldu: OPUS-MT ve NLLB artık ekran kartında çalışır.")
 
 
 def _has(module: str) -> bool:

@@ -1095,6 +1095,8 @@ class TranslationEngine:
         # dakikalarca sürer), sonra yine işlemciye düşerdi.
         attempts = [("cuda", "int8_float16")] if ctranslate2.get_cuda_device_count() > 0 and _cublas_loadable() else []
         attempts.append(("cpu", "int8"))
+        if len(attempts) > 1:
+            self.log("Ekran kartı hazırlanıyor (yeni kartlarda ilk seferde birkaç dakika sürebilir)…")
         last_error: Exception | None = None
         for device, compute in attempts:
             try:

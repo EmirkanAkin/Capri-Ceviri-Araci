@@ -4706,7 +4706,9 @@ class CapriBridge:
     def model_status(self) -> Dict[str, Any]:
         data: Dict[str, Any] = {k: prov.get_offline_model_status(k) for k in ("opus", "nllb")}
         data["runtime"] = {"ready": gpu_runtime.ready(), "missing": gpu_runtime.missing(),
-                           "dir": str(gpu_runtime.SITE_DIR), "ct2_ready": gpu_runtime.ct2_ready()}
+                           "dir": str(gpu_runtime.SITE_DIR), "ct2_ready": gpu_runtime.ct2_ready(),
+                           "cublas_ready": gpu_runtime.cublas_ready(), "nvidia": bool((self._gpu or {}).get("vram_gb")),
+                           "cublas_mb": gpu_runtime.CUBLAS_DOWNLOAD_MB}
         data["llm"] = self.local_models()
         return data
 
@@ -4728,6 +4730,27 @@ class CapriBridge:
                      f"PyTorch {torch['version']} ({torch['variant']})" if torch else "Eksik kütüphaneler kuruldu.", "ok", "cpu")
         self._detect_gpu()
         return True
+
+    def install_cublas(self) -> bool:
+        """OPUS-MT / NLLB'yi ekran kartında çalıştırmak için NVIDIA cuBLAS (onayla, bir kez)."""
+        def task():
+            if gpu_runtime.cublas_ready():
+                self._notify("Ekran kartı hazır", "NVIDIA cuBLAS zaten kurulu.", "ok", "cpu")
+                return
+            if not (self._gpu or {}).get("vram_gb"):
+                raise UserError("NVIDIA ekran kartı bulunamadı; OPUS-MT ve NLLB işlemcide çalışmaya devam eder.")
+            if not self._ask("Ekran kartında çalıştır",
+                             f"OPUS-MT ve NLLB'nin ekran kartında çalışması için NVIDIA'nın cuBLAS kitaplığı pypi.org'dan "
+                             f"indirilecek (≈{_n(gpu_runtime.CUBLAS_DOWNLOAD_MB)} MB, bir kez). Toplu çeviri ~5 kat "
+                             "hızlanır. Devam edilsin mi?"):
+                return
+            self._status("NVIDIA cuBLAS indiriliyor…")
+            gpu_runtime.install_cublas(log=self._log, progress=self._progress)
+            prov.release_offline_engines()        # işlemcide yüklü model bir sonraki çeviride ekran kartına geçer
+            self._notify("Ekran kartı hazır", "OPUS-MT ve NLLB bundan sonra ekran kartında çalışır.", "ok", "cpu")
+            self._ui.emit("models", self.model_status())
+
+        return self._run_task("cuBLAS kurulumu", task)
 
     def install_runtime(self) -> bool:
         def task():

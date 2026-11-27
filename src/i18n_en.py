@@ -1101,4 +1101,18 @@ EN = {
     "Türkçe harfleri ekle": "Add Turkish letters",
     "Eksik harfler {0} fontundan gelecek. Çeviriyi oyuna yeniden uygula; harfler artık en yakın harfe çevrilmeden yazılır.": "Missing letters will come from {0}. Apply the translation to the game again; letters are now written without being swapped for the nearest one.",
     "Türkçe harfler eklendi": "Turkish letters added",
+    # ── yeni metinler ──
+    "Ekran kartı hazır": "Graphics card ready",
+    "NVIDIA cuBLAS zaten kurulu.": "NVIDIA cuBLAS is already installed.",
+    "NVIDIA ekran kartı bulunamadı; OPUS-MT ve NLLB işlemcide çalışmaya devam eder.": "No NVIDIA graphics card found; OPUS-MT and NLLB keep running on the CPU.",
+    "Ekran kartında çalıştır": "Run on the graphics card",
+    "OPUS-MT ve NLLB'nin ekran kartında çalışması için NVIDIA'nın cuBLAS kitaplığı pypi.org'dan indirilecek (≈{0} MB, bir kez). Toplu çeviri ~5 kat hızlanır. Devam edilsin mi?": "To run OPUS-MT and NLLB on the graphics card, NVIDIA's cuBLAS library will be downloaded from pypi.org (≈{0} MB, once). Batch translation gets ~5× faster. Continue?",
+    "NVIDIA cuBLAS indiriliyor…": "Downloading NVIDIA cuBLAS…",
+    "OPUS-MT ve NLLB bundan sonra ekran kartında çalışır.": "OPUS-MT and NLLB now run on the graphics card.",
+    "OPUS-MT ve NLLB'yi ekran kartında çalıştır": "Run OPUS-MT and NLLB on the graphics card",
+    "Şu an işlemcide çalışıyorlar. NVIDIA'nın cuBLAS kitaplığı kurulunca toplu çeviri yaklaşık 5 kat hızlanır (RTX 5070'te 60 cümle: 4,1 sn → 0,7 sn).": "They currently run on the CPU. With NVIDIA's cuBLAS library installed, batch translation is about 5× faster (60 sentences on an RTX 5070: 4.1 s → 0.7 s).",
+    "İsteğe bağlı": "Optional",
+    "Ekran kartını kullan (≈{0} MB)": "Use the graphics card (≈{0} MB)",
+    "Bir kez indirilir; diğer yerel modelleri etkilemez.": "Downloaded once; doesn't affect the other local models.",
+    "Ekran kartı hazırlanıyor (yeni kartlarda ilk seferde birkaç dakika sürebilir)…": "Preparing the graphics card (on new cards the first time can take a few minutes)…",
 }
