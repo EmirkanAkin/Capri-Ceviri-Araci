@@ -4336,7 +4336,8 @@ class CapriBridge:
         if which not in self._ocr_win:
             return
         width = self._ocr_anchor.get(f"{which}_width", 460)
-        self._place(which, width, int(min(max(height, 70), 640)))
+        self._ocr_anchor[f"{which}_height"] = int(min(max(height, 70), 640))
+        self._place(which, width, self._ocr_anchor[f"{which}_height"])
 
     def ocr_hide(self, which: str = "popup") -> None:
         if which in self._ocr_win:
@@ -4371,6 +4372,12 @@ class CapriBridge:
         self._ui.emit("ocr", self.ocr_status())
 
     def _pin_on_state(self, state: str) -> None:
+        if state.startswith("moved:"):        # oyun penceresi taşındı: alan ve çeviri penceresi onunla kayar
+            rect = tuple(int(v) for v in state[6:].split(","))
+            self._ocr_anchor["pin"] = rect
+            self._ocr_last_rect = rect
+            self._place("pin", self._ocr_anchor.get("pin_width", 340), self._ocr_anchor.get("pin_height", 96))
+            return
         if state.startswith("error"):
             self._ocr_win["pin"].evaluate_js("OCRPIN.update(%s)" % json.dumps({"state": "error", "meta": state[6:80]}))
 

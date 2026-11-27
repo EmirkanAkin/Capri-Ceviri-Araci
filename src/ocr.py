@@ -284,6 +284,67 @@ CHANGE_THRESHOLD = 0.02  # değişen piksel yüzdesi (OCR ucuz: ~5 ms; aynı met
 MAX_UNSTABLE_FRAMES = 3   # hareketli arka planda en fazla bu kadar kare beklenir
 
 
+class Win32Windows:
+    """WindowAnchor'ın kullandığı pencere sorguları (testlerde sahtesiyle değiştirilir)."""
+    SKIP_CLASSES = ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd")
+
+    def __init__(self) -> None:
+        self.u = ctypes.windll.user32
+
+    def window_at(self, x: int, y: int) -> Optional[int]:
+        hwnd = self.u.WindowFromPoint(wt.POINT(int(x), int(y)))
+        root = self.u.GetAncestor(hwnd, 2) if hwnd else 0          # GA_ROOT: üst düzey pencere
+        if not root or root in (self.u.GetShellWindow(), self.u.GetDesktopWindow()):
+            return None
+        name = ctypes.create_unicode_buffer(64)
+        self.u.GetClassNameW(root, name, 64)
+        return None if name.value in self.SKIP_CLASSES else int(root)
+
+    def pid(self, hwnd: int) -> int:
+        out = wt.DWORD()
+        self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(out))
+        return int(out.value)
+
+    def alive(self, hwnd: int) -> bool:
+        return bool(self.u.IsWindow(hwnd))
+
+    def minimized(self, hwnd: int) -> bool:
+        return bool(self.u.IsIconic(hwnd))
+
+    def rect(self, hwnd: int) -> Tuple[int, int, int, int]:
+        r = wt.RECT()
+        self.u.GetWindowRect(hwnd, ctypes.byref(r))
+        return r.left, r.top, r.right, r.bottom
+
+
+class WindowAnchor:
+    """Sabitlenen alanın altındaki oyun penceresi. Pencere taşınınca alan da aynı miktarda kayar; küçültülmüşken
+    izleme bekler; pencere kapanınca alan son yerinde kalır. Capri'nin kendi pencereleri ve masaüstü sayılmaz."""
+
+    def __init__(self, rect: Tuple[int, int, int, int], api: Optional[object] = None, own_pid: Optional[int] = None):
+        import os
+        self.api = api or Win32Windows()
+        left, top, width, height = rect
+        self.size = (width, height)
+        self.hwnd: Optional[int] = None
+        hwnd = self.api.window_at(left + width // 2, top + height // 2)
+        if hwnd and self.api.pid(hwnd) != (own_pid if own_pid is not None else os.getpid()):
+            wl, wt_, _r, _b = self.api.rect(hwnd)
+            self.hwnd, self.offset = hwnd, (left - wl, top - wt_)
+
+    def current(self, rect: Tuple[int, int, int, int]) -> Tuple[str, Tuple[int, int, int, int]]:
+        """("ok" | "minimized" | "gone" | "free", alanın şimdiki yeri)."""
+        if self.hwnd is None:
+            return "free", rect
+        if not self.api.alive(self.hwnd):
+            self.hwnd = None
+            return "gone", rect
+        if self.api.minimized(self.hwnd):
+            return "minimized", rect
+        wl, wt_, _r, _b = self.api.rect(self.hwnd)
+        return "ok", (wl + self.offset[0], wt_ + self.offset[1], *self.size)
+
+
 class RegionWatcher:
     """
     Ekranın bir bölgesini düzenli aralıkla yakalar; görüntü değişip sabitlenince
@@ -292,13 +353,14 @@ class RegionWatcher:
 
     def __init__(self, rect: Tuple[int, int, int, int], source_lang: str,
                  on_text: Callable[[str, float], None], on_state: Callable[[str], None] = lambda s: None,
-                 interval: float = 0.35):
+                 interval: float = 0.35, follow_window: bool = True, anchor: Optional[WindowAnchor] = None):
         self.rect = rect
         self.source_lang = source_lang
         self.on_text = on_text
         self.on_state = on_state
         self.interval = max(0.15, interval)
         self.paused = False
+        self.anchor = anchor or (WindowAnchor(rect) if follow_window else None)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name="ocr-watch")
 
@@ -323,6 +385,16 @@ class RegionWatcher:
                 time.sleep(0.2)
                 continue
             try:
+                if self.anchor is not None:          # oyun penceresi taşındıysa alan da onunla kayar
+                    state, moved = self.anchor.current(self.rect)
+                    if state == "minimized":
+                        self._stop.wait(0.5)
+                        continue
+                    if moved != self.rect:
+                        self.rect = moved
+                        left, top, width, height = moved
+                        last_sig, pending_sig, unstable = None, None, 0
+                        self.on_state("moved:%d,%d,%d,%d" % moved)
                 shot = capture(left, top, width, height)
                 sig = shot.signature()
                 changed = signature_diff(sig, last_sig) > CHANGE_THRESHOLD
