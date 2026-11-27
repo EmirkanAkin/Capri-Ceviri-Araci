@@ -2116,13 +2116,23 @@ class CapriBridge:
         if archive:
             notes.append(f"Veriler şifreli {archive.name} arşivinde; çeviri başlarken açılır (iznin istenir), "
                          "orijinali yedeklenir.")
+        font = self._rpgm_font_status(info)
         for note in notes:
             self._log(note)
+        font_advice = []
+        if font and font["missing"] and not font["fixed"]:
+            font_advice = [{"tone": "warn", "text": f"Oyunun fontunda {' '.join(font['missing'])} yok; çeviri yazılırken "
+                            "yalnızca bu harfler için açık lisanslı bir yedek font (Noto Sans) eklenir, oyunun kendi "
+                            "fontu aynen kalır. Yedekler'den geri alınabilir."}]
         return {
             "engine": "rpgmaker", "lines": len(texts), "unique": unique, "notes": notes,
             "engine_detail": info.version_label,
-            "advice": [{"tone": "info", "text": f"Veriler şifreli {archive.name} arşivinde; çeviri başlarken açılır, "
-                                                "orijinali yedeklenir."}] if archive else [],
+            "font": ({"ok": not font["missing"] or font["fixed"],
+                      "text": "Uyumlu" if not font["missing"] else ("Yedek fontla" if font["fixed"]
+                                                                     else "Eksik: " + " ".join(font["missing"][:8]))}
+                     if font and not font["unknown"] else None),
+            "advice": ([{"tone": "info", "text": f"Veriler şifreli {archive.name} arşivinde; çeviri başlarken açılır, "
+                                                 "orijinali yedeklenir."}] if archive else []) + font_advice,
             "sample": texts[0].original if texts else "",
             "summary": f"{_n(len(texts))} satır ({_n(unique)} benzersiz) bulundu.",
             "meta": f"{_n(unique)} satır",
@@ -2847,10 +2857,16 @@ class CapriBridge:
             self._stage("backup", "Orijinal dosyalar yedekleniyor")
             pattern = f"*{RGSS_EXT[info.engine_type]}" if rgss else "*.json"
             files = sorted(info.data_dir.glob(pattern))
+            created: List[Path] = []
             if not rgss:
                 from engine_rpgmaker import plugins_file
                 files += [plugins_file(info.data_dir)] if plugins_file(info.data_dir).is_file() else []
-            create_game_backup(info.root, "rpgmaker", files, log=self._log)
+                font = self._rpgm_font_status(info)
+                if font and font["missing"] and not font["fixed"]:     # yedek font eklenecek: geri alınabilsin
+                    import rpgm_fonts
+                    extra, created = rpgm_fonts.backup_paths(info)
+                    files += [p for p in extra if p.is_file() and p not in files]
+            create_game_backup(info.root, "rpgmaker", files, log=self._log, created=created)
         self._stage("prepare", "Oyunun metinleri hazırlanıyor")
         texts = game["texts"] if game["texts"] is not None else self._rpgm_extract(info)
         self._safely(lambda: self._save_fit(game, text_fit.rpgm_limits(texts, info.data_dir, info.engine_type)))
@@ -2877,7 +2893,32 @@ class CapriBridge:
         game["analysis"] = None
         if rgss:
             return write_translations_vxace(info.data_dir, translations, self._log, engine_type=info.engine_type)
-        return write_translations_mv_mz(info.data_dir, translations, self._log, language=self._settings["target"])
+        written = write_translations_mv_mz(info.data_dir, translations, self._log, language=self._settings["target"])
+        self._rpgm_font_fix(info)
+        return written
+
+    def _rpgm_font_status(self, info: Any) -> Optional[Dict[str, Any]]:
+        """MV / MZ oyununun fontunda hedef dilin harfleri var mı (Noto Sans'ın kapsadığı dillerde)."""
+        import rpgm_fonts
+        target = self._settings["target"]
+        if info.engine_type not in ("mv", "mz") or target not in rpgm_fonts.SUPPORTED_TARGETS:
+            return None
+        try:
+            return rpgm_fonts.status(info, rpgm_fonts.target_chars(target))
+        except Exception:   # noqa: BLE001 — font denetimi analizi engellemesin
+            traceback.print_exc()
+            return None
+
+    def _rpgm_font_fix(self, info: Any) -> None:
+        """Fontta olmayan harfler için yedek font; indirilemezse çeviri yine de yazılmış olur (uyarı verilir)."""
+        import rpgm_fonts
+        font = self._rpgm_font_status(info)
+        if not (font and font["missing"] and not font["fixed"]):
+            return
+        try:
+            rpgm_fonts.apply_fix(info, self._log, chars=rpgm_fonts.target_chars(self._settings["target"]))
+        except Exception as error:   # noqa: BLE001 — çeviri yazıldı; font yalnızca görünüm
+            self._log(f"⚠ Yedek font eklenemedi ({error}); eksik harfler oyunda boş görünebilir.")
 
     # ── Dosya tabanlı motorlar: TyranoScript, KiriKiri, Godot, WOLF RPG ───────
     # Dördü aynı yolu izler: algıla → metinleri çıkar → (yedekle) → çevir → yaz. Motora özgü olan yalnızca algılama,
@@ -3555,7 +3596,9 @@ class CapriBridge:
         translations = {**cache, **join_speaker(originals, cache)}   # konuşmacı adı ve satır ayrı kayıtlı
         if info.engine_type in RGSS_EXT:
             return write_translations_vxace(info.data_dir, translations, self._log, engine_type=info.engine_type)
-        return write_translations_mv_mz(info.data_dir, translations, self._log, language=self._settings["target"])
+        written = write_translations_mv_mz(info.data_dir, translations, self._log, language=self._settings["target"])
+        self._rpgm_font_fix(info)
+        return written
 
     def _apply_unreal(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
         from engine_unreal import detect_unreal_game, extract_texts_unreal, write_translations_unreal

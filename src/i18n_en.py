@@ -1115,4 +1115,7 @@ EN = {
     "Ekran kartını kullan (≈{0} MB)": "Use the graphics card (≈{0} MB)",
     "Bir kez indirilir; diğer yerel modelleri etkilemez.": "Downloaded once; doesn't affect the other local models.",
     "Ekran kartı hazırlanıyor (yeni kartlarda ilk seferde birkaç dakika sürebilir)…": "Preparing the graphics card (on new cards the first time can take a few minutes)…",
+    # ── yeni metinler ──
+    "Oyunun fontunda {0} yok; çeviri yazılırken yalnızca bu harfler için açık lisanslı bir yedek font (Noto Sans) eklenir, oyunun kendi fontu aynen kalır. Yedekler'den geri alınabilir.": "The game's font lacks {0}; when the translation is written, an openly licensed fallback font (Noto Sans) is added for just these letters and the game's own font stays as is. It can be undone from Backups.",
+    "Yedek fontla": "With fallback font",
 }
