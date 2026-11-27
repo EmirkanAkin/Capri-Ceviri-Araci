@@ -34,7 +34,7 @@ paths.harden_stdio()
 
 import providers as prov
 from backup_system import create_game_backup, list_game_backups, restore_game_backup
-from engine_common import Glossary, TranslationCache, TranslationCancelled, cache_file_for
+from engine_common import Glossary, TranslationCache, TranslationCancelled, cache_file_for, interjection_only, localize_interjection
 from languages import get_all_source_languages, get_all_target_languages
 TARGET_CODES = {c for _l, c in get_all_target_languages()}
 from library import ProjectLibrary, resolve_art
@@ -1992,12 +1992,7 @@ class CapriBridge:
                       + ([{"tone": "info", "text": "Metinler oyunun bileşenlerinden okundu. Oyunda dil olarak English'i seçince Türkçe görünür."}] if typed and not naninovel else [])
                       + ([{"tone": "info", "text": "Naninovel oyunu: oyunda dil olarak English'i seçince Türkçe görünür."}] if naninovel else [])
                       + ([{"tone": "info", "text": UNITY_LOCALIZATION_NOTE}] if loc_tables else [])
-                      + ([{"tone": "warn", "text": (
-                            f"Oyunun fontunda {' '.join(info.missing_font_chars)} yok; bu harfler en yakın harfle yazılır "
-                            "(ğ→g, ş→s, ı→i)."
-                            if info.tmp_glyphs else
-                            "Oyunun fontunda bazı Türkçe harfler yok; bu harfler oyunda boş ya da farklı görünebilir.")}]
-                         if not info.font_turkish_support else []),
+                      + (self._font_advice(info) if not info.font_turkish_support else []),
             "bepinex": {"needed": needed, "installed": installed,
                         "managed": bepinex_installer.manifest_file(Path(info.root)) is not None},
             "sample": texts[0].original if texts else "",
@@ -2545,6 +2540,8 @@ class CapriBridge:
             hit = glossary.lookup(src)
             if hit is not None:
                 translations[src] = hit
+            elif interjection_only(src):      # "Oh...", "Hmm": modele gitmez; Türkçede sabit tablo (önbellekteki eski çeviri ezilir)
+                translations[src] = localize_interjection(src, s["target"])
             elif not re.search(r"[^\W\d_]", src):   # harf yok (sayı/noktalama); Japonca/Çince satırlar çevrilir
                 translations[src] = src
         # Önbellekte kendisiyle kayıtlı Çince/Japonca/Korece satır: eskiden "harf yok" sayılıp çevrilmeden bırakılmıştı
@@ -3095,6 +3092,41 @@ class CapriBridge:
         return info
 
     # ── BepInEx (Unity) ──────────────────────────────────────────────────────
+    def _font_advice(self, info: Any) -> List[Dict[str, str]]:
+        """Oyunun fontunda Türkçe harf yoksa: yedek font kuruluysa bilgi, değilse "Türkçe harfleri ekle" düğmesi."""
+        from unity_bepinex import fallback_font, font_fallback_configured
+        font = fallback_font(self._settings["target"])
+        if font_fallback_configured(Path(info.root)):
+            return [{"tone": "info", "text": f"Oyunun fontunda olmayan harfler BepInEx ile {font} fontundan çizilir."}]
+        chars = " ".join(info.missing_font_chars)
+        return [{"tone": "warn", "action": "font-fallback", "action_label": "Türkçe harfleri ekle",
+                 "text": (f"Oyunun fontunda {chars} yok; şimdilik en yakın harfle yazılır (ğ→g, ş→s, ı→i). "
+                          if info.tmp_glyphs else "Oyunun fontunda bazı Türkçe harfler yok. ")
+                         + f"\"Türkçe harfleri ekle\" BepInEx ile {font} yedek fontunu kurar; harfler doğru görünür."}]
+
+    def install_font_fallback(self) -> bool:
+        """Unity oyununa TextMeshPro yedek fontu: BepInEx + XUnity (gerekirse onayla kurulur) ve yedek font ayarı."""
+        def task():
+            import bepinex_installer
+            from unity_bepinex import fallback_font, set_font_fallback
+            game = self._require_game()
+            if game["type"] != "unity":
+                raise UserError("Yedek font yalnızca Unity oyunları içindir.")
+            target, font = self._settings["target"], fallback_font(self._settings["target"])
+            if not bepinex_installer.is_installed(game["root"]):
+                if not self._ask("Türkçe harfleri ekle",
+                                 f"Oyunun fontunda bazı harfler yok. BepInEx ve XUnity.AutoTranslator GitHub'dan indirilip "
+                                 f"oyuna kurulacak; eksik harfler Windows'un {font} fontundan çizilecek. Tek tıkla "
+                                 "kaldırılabilir."):
+                    return
+                bepinex_installer.install(game["root"], log=self._log)
+            set_font_fallback(Path(game["root"]), target_lang=target, log=self._log)
+            game["analysis"] = None
+            self._notify("Türkçe harfler eklendi", f"Eksik harfler {font} fontundan gelecek. Çeviriyi oyuna yeniden "
+                         "uygula; harfler artık en yakın harfe çevrilmeden yazılır.", "ok", "type")
+
+        return self._run_task("Yedek font", task)
+
     def install_bepinex(self) -> bool:
         def task():
             import bepinex_installer

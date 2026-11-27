@@ -1638,6 +1638,7 @@ document.addEventListener("click", async (ev) => {
     case "quality-pass": call("quality_pass"); break;
     case "update-open": openUpdate(true); break;
     case "bepinex-install": call("install_bepinex"); break;
+    case "font-fallback": call("install_font_fallback"); break;
     case "bepinex-uninstall": call("uninstall_bepinex"); break;
     case "export-patch": call("export_patch"); break;
     case "import-patch": if (await call("import_patch")) loadEditor(true); break;

@@ -6,6 +6,7 @@ Unity oyunları için tek tıkla BepInEx ve XUnity.AutoTranslator köprüsü kur
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Dict, Tuple
 
@@ -110,6 +111,51 @@ def sync_cache_to_bepinex(
     return len(lines)
 
 
+# TextMeshPro'nun yedek fontu. XUnity, sistemde kurulu bir fontun adı verilince ondan çalışırken TMP fontu üretir;
+# oyunun fontunda olmayan harfler (ğ, ş, ı…) bu fonttan çizilir. Windows'ta hepsi hazır gelir.
+FALLBACK_FONTS = {"ja": "Yu Gothic", "zh-CN": "Microsoft YaHei", "zh-TW": "Microsoft JhengHei", "ko": "Malgun Gothic"}
+CONFIG_RELPATH = Path("BepInEx") / "config" / "AutoTranslatorConfig.ini"
+
+
+def fallback_font(target_lang: str) -> str:
+    return FALLBACK_FONTS.get(target_lang, "Arial")
+
+
+def font_fallback_configured(game_root: Path) -> bool:
+    """BepInEx kurulu ve XUnity'de TextMeshPro yedek fontu tanımlı mı? (eksik harfler oyunda bu fonttan gelir)"""
+    root = Path(game_root)
+    config = root / CONFIG_RELPATH
+    installed = (root / "BepInEx").is_dir() and ((root / "winhttp.dll").exists() or (root / "doorstop_config.ini").exists())
+    if not (installed and config.is_file()):
+        return False
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return bool(re.search(r"^[ \t]*FallbackFontTextMeshPro[ \t]*=[ \t]*\S", text, flags=re.MULTILINE))
+
+
+def set_font_fallback(game_root: Path, target_lang: str = "tr", log: LogFn = print) -> Path:
+    """Var olan XUnity ayarında TextMeshPro yedek fontunu tanımlar (diğer ayarlara dokunmaz); dosya yoksa oluşturur."""
+    root = Path(game_root)
+    config = root / CONFIG_RELPATH
+    if not config.is_file():
+        return generate_bepinex_autotranslator_config(root, target_lang=target_lang, log=log)
+    text = config.read_text(encoding="utf-8", errors="replace")
+    line = f"FallbackFontTextMeshPro={fallback_font(target_lang)}"
+    key = re.compile(r"^[ \t]*FallbackFontTextMeshPro[ \t]*=.*$", flags=re.MULTILINE)
+    section = re.compile(r"^\[Behaviour\][ \t]*$", flags=re.MULTILINE)
+    if key.search(text):
+        text = key.sub(line, text, count=1)
+    elif section.search(text):
+        text = section.sub("[Behaviour]\n" + line, text, count=1)
+    else:
+        text = text.rstrip("\n") + "\n\n[Behaviour]\n" + line + "\n"
+    config.write_text(text, encoding="utf-8")
+    log(f"TextMeshPro yedek fontu: {fallback_font(target_lang)} (oyunun fontunda olmayan harfler buradan çizilir)")
+    return config
+
+
 def generate_bepinex_autotranslator_config(
     game_root: Path,
     target_lang: str = "tr",
@@ -151,7 +197,7 @@ IgnoreWhitespaceInDialogue=False
 MinDialogueChars=2
 ForceUIResizing=True
 OverrideFont=
-FallbackFontTextMeshPro=
+FallbackFontTextMeshPro={fallback_font(target_lang)}
 """
     config_file.write_text(config_content, encoding="utf-8")
     log(f"BepInEx AutoTranslator yapılandırması hazırlandı: {config_file.name}")

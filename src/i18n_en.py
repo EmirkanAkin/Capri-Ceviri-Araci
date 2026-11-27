@@ -1092,4 +1092,13 @@ EN = {
     "OPUS-MT ve NLLB PyTorch'suz: 2,9 GB yerine 40 MB'lık ortam, işlemcide hızlı": "OPUS-MT and NLLB without PyTorch: a 40 MB runtime instead of 2.9 GB, fast on the CPU",
     # ── yeni metinler ──
     "Yerel model kitaplığı: 12 model kaliteye göre sıralı; OPUS-MT ve NLLB artık PyTorch'suz": "Local model library: 12 models ranked by quality; OPUS-MT and NLLB no longer need PyTorch",
+    # ── yeni metinler ──
+    "Oyunun fontunda olmayan harfler BepInEx ile {0} fontundan çizilir.": "Letters missing from the game's font are drawn from {0} via BepInEx.",
+    "Oyunun fontunda bazı Türkçe harfler yok. \"Türkçe harfleri ekle\" BepInEx ile {0} yedek fontunu kurar; harfler doğru görünür.": "The game's font lacks some Turkish letters. \"Türkçe harfleri ekle\" sets up {0} as a fallback font with BepInEx so the letters show correctly.",
+    "Oyunun fontunda {0} yok; şimdilik en yakın harfle yazılır (ğ→g, ş→s, ı→i). \"Türkçe harfleri ekle\" BepInEx ile {1} yedek fontunu kurar; harfler doğru görünür.": "The game's font lacks {0}; for now they're written with the nearest letter (ğ→g, ş→s, ı→i). \"Türkçe harfleri ekle\" sets up {1} as a fallback font with BepInEx so the letters show correctly.",
+    "Yedek font yalnızca Unity oyunları içindir.": "The fallback font is only for Unity games.",
+    "Oyunun fontunda bazı harfler yok. BepInEx ve XUnity.AutoTranslator GitHub'dan indirilip oyuna kurulacak; eksik harfler Windows'un {0} fontundan çizilecek. Tek tıkla kaldırılabilir.": "The game's font lacks some letters. BepInEx and XUnity.AutoTranslator will be downloaded from GitHub and installed into the game; missing letters will be drawn from Windows' {0} font. Removable with one click.",
+    "Türkçe harfleri ekle": "Add Turkish letters",
+    "Eksik harfler {0} fontundan gelecek. Çeviriyi oyuna yeniden uygula; harfler artık en yakın harfe çevrilmeden yazılır.": "Missing letters will come from {0}. Apply the translation to the game again; letters are now written without being swapped for the nearest one.",
+    "Türkçe harfler eklendi": "Turkish letters added",
 }

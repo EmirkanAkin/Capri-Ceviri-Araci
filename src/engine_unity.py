@@ -17,6 +17,8 @@ import UnityPy
 
 import cloud_providers
 from engine_common import (
+    interjection_only,
+    localize_interjection,
     FontChecker,
     Glossary,
     LogFn,
@@ -557,6 +559,25 @@ def player_log_paths(info: Any) -> List[Path]:
     return [base / "Player.log", base / "Player-prev.log"]
 
 
+def apply_font_policy(info: Any, translations: Dict[str, str], log: LogFn = print) -> Dict[str, str]:
+    """Oyunun TextMeshPro fontunda olmayan harfler kutu olarak görünmesin. BepInEx + XUnity'de yedek font tanımlıysa
+    harfler aynen yazılır (oyun onları yedek fonttan çizer); yoksa en yakın harfle (ğ→g, ş→s, ı→i)."""
+    glyphs = effective_glyphs(info)
+    if not glyphs:
+        return translations
+    from unity_bepinex import fallback_font, font_fallback_configured
+    if font_fallback_configured(Path(info.root)):
+        log("Oyunun fontunda olmayan harfler yedek fonttan çizilecek (BepInEx + XUnity); Türkçe harfler aynen yazıldı.")
+        return translations
+    adjusted = {source: glyph_fallback(text, glyphs) for source, text in translations.items()}
+    replaced = sorted({c for source, text in translations.items() for c in text
+                       if c not in adjusted[source] and c.isalpha()})
+    if replaced:
+        log(f"Oyunun fontunda olmayan harfler en yakın harfle yazıldı: {''.join(replaced)} "
+            f"(Analiz'den \"Türkçe harfleri ekle\" ile {fallback_font('tr')} yedek fontu kurulabilir)")
+    return adjusted
+
+
 def effective_glyphs(info: Any) -> Set[int]:
     """Yazımda kullanılacak karakter kümesi: font taraması + oyunun kendi kaydında (Player.log) kutu olarak görüldüğü
     kesin olan harfler çıkarılır. Boş küme: kısıt yok."""
@@ -859,6 +880,8 @@ def _translate_texts_unity(
     for s in unique_sources:
         if not re.search(r"[A-Za-z]", s):
             cache[s] = s
+        elif interjection_only(s):      # ünlemler modele gitmez: Türkçede sabit tablo (Hmm → Hımm), yoksa aynen
+            cache[s] = localize_interjection(s, target_lang)
 
     missing = [s for s in unique_sources if s not in cache]
     log(f"Toplam benzersiz: {len(unique_sources)} | Önbellekte: {len(unique_sources) - len(missing)} | Çevrilecek: {len(missing)}")
@@ -940,14 +963,7 @@ def write_translations_unity(
 
     log("Unity varlıklarına çeviriler işleniyor...")
     modified_count = 0
-    glyphs = effective_glyphs(info)
-    if glyphs:   # oyunun TextMeshPro fontunda olmayan harfler kutu olarak görünmesin
-        adjusted = {source: glyph_fallback(text, glyphs) for source, text in translations.items()}
-        replaced = sorted({c for source, text in translations.items() for c in text
-                           if c not in adjusted[source] and c.isalpha()})
-        if replaced:
-            log(f"Oyunun fontunda olmayan harfler en yakın harfle yazıldı: {''.join(replaced)}")
-        translations = adjusted
+    translations = apply_font_policy(info, translations, log)
 
     # 1. resources.assets içindeki TextAsset'leri güncelle (yalnızca bu tür metin varsa açılır)
     legacy = any(i.source_file == "resources.assets" and i.format_type in ("tsv", "raw") for i in extracted_items)
