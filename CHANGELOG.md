@@ -1,5 +1,33 @@
 # Capri — Değişim Günlüğü
 
+## [Yayımlanmadı]
+### Çeviri kalitesi
+- **Ünlemler artık modele gitmiyor:** Yalnızca ünlem ya da ses yansımasından oluşan satırlar ("Oh...", "Uh?", "Hmm",
+  "*Smnch*") bağlamsız çevrilince model anlam yüklüyordu ve önbellek tek hatayı her yere çoğaltıyordu (bir oyunda
+  "Oh..." 57 yerde "Eyvallah" olmuştu). Türkçede sabit bir tabloyla yazılıyor (Hmm → Hımm, Huh? → Ha?, Uh? → Hı?,
+  Erm → Eee, Oh → Ah), diğer dillerde aynen kalıyor; önbellekteki eski yanlış çeviri de düzeltiliyor. Bu satırlar
+  ücretli motorlarda para da harcamıyor.
+
+### Oyun fontları
+- **Unity: Türkçe harfleri ekle.** Oyunun TextMeshPro fontunda ğ, ş, ı yoksa analizde bir düğme çıkıyor: BepInEx +
+  XUnity onayla kuruluyor ve eksik harfler Windows'un Arial fontundan (Japonca, Çince, Korece için o dillerin
+  fontlarından) çiziliyor; harfler artık en yakın harfe (ğ→g) çevrilmiyor. BepInEx ile çevrilen oyunlarda yedek font
+  baştan tanımlı.
+- **RPG Maker MV / MZ:** Fontta olmayan harfler için oyunun kendi fontu değiştirilmeden yalnızca o harfleri kapsayan
+  açık lisanslı bir yedek font (Noto Sans) ekleniyor; MZ'de yedek font listesi boşsa dolduruluyor. Analizde fontun
+  durumu görünüyor, değişiklik Yedekler'den geri alınabiliyor.
+
+### Yerel modeller
+- **OPUS-MT ve NLLB ekran kartında:** NVIDIA kartı olanlara Yerel Modeller'de "Ekran kartını kullan" önerisi çıkıyor;
+  onayla NVIDIA cuBLAS (PyPI, ≈550 MB, SHA-256 doğrulamalı) kuruluyor. RTX 5070'te OPUS: tek cümle 0,21 → 0,10 sn,
+  60 cümle toplu 4,1 → 0,7 sn.
+
+### Kolaylık
+- **Editörde karşılaştırma:** Her satırda "Başka modellerle karşılaştır": seçili motor ve hazır diğer motorlar (en çok
+  3) aynı satırı paralel çevirir, beğenilen "Kullan" ile satıra işlenir.
+- **Canlı ekran çevirisi pencereyi izler:** Sabit alan, altındaki oyun penceresi taşınınca onunla birlikte kayar;
+  pencere küçültülmüşken bekler.
+
 ## [1.0.9] - 2026-11-23
 ### Yeni motorlar
 - **Godot 3 / 4:** Dışa aktarılmış oyunların çeviri tabloları (CSV'den üretilen OptimizedTranslation / PHashTranslation,

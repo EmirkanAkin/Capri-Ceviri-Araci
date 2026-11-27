@@ -45,8 +45,10 @@ AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.
 
 `tests/data/godot*_demo.pck` dosyaları Capri'nin kendi deneme projesinden Godot 4.7.2 ve 3.6.3 ile dışa aktarılmıştır.
 
-**Paketle gelmeyen, yalnızca onayınla indirilenler:** CTranslate2 (MIT) ve sentencepiece (Apache-2.0), eski kurulumlar
-için PyTorch ve Transformers, BepInEx, XUnity.AutoTranslator, repak ve retoc ile aşağıdaki modeller. Bunlar kendi
+**Paketle gelmeyen, yalnızca onayınla indirilenler:** CTranslate2 (MIT) ve sentencepiece (Apache-2.0), ekran kartı için
+NVIDIA cuBLAS (NVIDIA yazılım lisansı; PyPI'daki resmî paketten yalnızca cublas64_12 ve cublasLt64_12 alınır), eski
+kurulumlar için PyTorch ve Transformers, BepInEx, XUnity.AutoTranslator, repak ve retoc, RPG Maker oyunlarında eksik
+harfler için Noto Sans (SIL Open Font License 1.1, notofonts.github.io) ile aşağıdaki modeller. Bunlar kendi
 lisanslarına tabidir.
 
 | Model | Lisans |

@@ -1,11 +1,13 @@
 # Capri — Yol Haritası
 
 ## Sıradaki
-- **Unity: fontta olmayan Türkçe harfler.** Bir kullanıcının denediği Unity oyununda ğ, ş, ı gibi harfler fontta
-  yoktu; Capri bunları şu an en yakın harfle (g, s, i) yazıyor. Yapılacak: eksik harfleri oyunun TextMeshPro
-  atlasına eklemek (oyunun kendi fontundan ya da açık lisanslı bir fonttan SDF olarak üretip), olmazsa BepInEx
-  yolunda XUnity.AutoTranslator'ın yedek font ayarıyla Türkçe harfli bir font vermek. Eski "fikirler" listesindeki
-  TextMeshPro maddesinin yerine geçer; artık gerçek bir ihtiyaç.
+- **Unity yedek fontu gerçek bir oyunda:** "Türkçe harfleri ekle" (BepInEx + XUnity, FallbackFontTextMeshPro=Arial)
+  testlerde doğrulandı; Türkçe harfi eksik bir Unity oyununda oyun içinde görülmeli. XUnity'nin sistem fontundan
+  TMP fontu üretmesi TextMeshPro'nun çalışırken font oluşturma API'sine dayanır; çok eski TextMeshPro sürümlerinde
+  hazır font paketi gerekir.
+- **BepInEx'siz Unity:** BepInEx istemeyenler için eksik harfleri oyunun TextMeshPro atlasına doğrudan eklemek
+  (oyunun kendi gliflerinden ya da açık lisanslı bir fonttan SDF üretip). Biçim Unity sürümüne göre değiştiği için
+  gerçek oyunlarla denenerek yapılmalı.
 
 ## Gerçek oyunlarda denenmesi gerekenler
 - **Godot:** yama gerçek Godot 4.7.2 ve 3.6.3 motorlarında (headless, Türkçe ve İngilizce sistem dilinde) doğrulandı;
@@ -38,11 +40,10 @@
 - **RPG Maker MV eklenti komutları (356):** boşlukla ayrılmış komut satırları; hangi parçanın metin olduğu eklentiye
   göre değiştiği için şimdilik çevrilmiyor (MZ'nin 357 komutu çevriliyor).
 - **Ekran çevirisi kıyas seti:** resmi fragmanlardan alınmış gerçek karelerle genişletmek.
-- **Maskotun göz kırpma ve konuşma kareleri:** pozların gözü kapalı / ağzı açık hâlleriyle canlandırma.
-- **Ekran kartında OPUS-MT / NLLB:** cuBLAS'ı (NVIDIA) isteğe bağlı indirip CTranslate2'yi ekran kartında çalıştırmak;
-  şu an cuBLAS yoksa işlemcide çalışıyor (yine de eski PyTorch'tan hızlı).
-- **Diğer motorlarda font yardımı:** Ren'Py dışındaki motorlarda (Godot, RPG Maker) fontta Türkçe harf yoksa uyarı ve
-  tek tıkla açık lisanslı bir yedek font.
-- **Editörde model karşılaştırma:** seçili satırı iki modelle çevirip daha iyisini seçmek.
-- **Ekran çevirisinde pencere takibi:** sabit alan, oyun penceresi taşınınca onunla birlikte kaysın.
-- **Hy-MT2 1.8B (1,25 bit):** llama.cpp bu sayı biçimini desteklediğinde kitaplığa eklemek (en küçük iyi model olur).
+- **Maskotun göz kırpma ve konuşma kareleri:** pozların gözü kapalı / ağzı açık hâlleriyle canlandırma (çizimler
+  gerekiyor).
+- **Godot 3 font yardımı:** Godot 4 eksik harfleri sistem fontlarından çizer; Godot 3'te yedek font yok. Yama paketine
+  yedek font eklemek gerçek bir Godot 3 oyunuyla denenmeli.
+- **Hy-MT2 1.8B (1,25 / 2 bit):** Tencent'in küçük sürümleri llama.cpp'de henüz birleşmemiş, yalnızca ARM işlemcilere
+  yönelik çekirdeklere (STQ, PR #22836 ve #19357) dayanıyor; Windows'ta ve ekran kartında açılmıyor. Birleşip x86 /
+  Vulkan desteği gelince kitaplığa eklenecek (en küçük iyi model olur).
