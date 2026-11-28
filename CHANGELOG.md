@@ -1,6 +1,6 @@
 # Capri — Değişim Günlüğü
 
-## [Yayımlanmadı]
+## [1.0.10] - 2026-11-29
 ### Çeviri kalitesi
 - **Ünlemler artık modele gitmiyor:** Yalnızca ünlem ya da ses yansımasından oluşan satırlar ("Oh...", "Uh?", "Hmm",
   "*Smnch*") bağlamsız çevrilince model anlam yüklüyordu ve önbellek tek hatayı her yere çoğaltıyordu (bir oyunda

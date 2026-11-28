@@ -1121,4 +1121,13 @@ EN = {
     # ── yeni metinler ──
     "Başka modellerle karşılaştır": "Compare with other models",
     "Hazır motorlarla çevriliyor…": "Translating with the ready engines…",
+    "Ünlemler (Hmm, Oh..., Uh?) artık doğru ve tutarlı çevriliyor": "Interjections (Hmm, Oh..., Uh?) are now translated correctly and consistently",
+    "Unity: oyunun fontunda olmayan harfler tek tıkla ekleniyor": "Unity: letters missing from the game's font are added with one click",
+    "RPG Maker MV / MZ: eksik harfler için yedek font": "RPG Maker MV / MZ: fallback font for missing letters",
+    "OPUS-MT ve NLLB, NVIDIA ekran kartında çok daha hızlı": "OPUS-MT and NLLB run much faster on NVIDIA graphics cards",
+    "Editör: bir satırı birden fazla modelle karşılaştır": "Editor: compare a line across several models",
+    "Canlı ekran çevirisi, oyun penceresi taşınınca onunla birlikte kayıyor": "Live screen translation follows the game window when it moves",
+    "Ren'Py: yeni OPUS-MT / NLLB modelleriyle yerel çeviri düzeltildi": "Ren'Py: local translation with the new OPUS-MT / NLLB models is fixed",
+    "Unreal: oyun klasörüne gereksiz dosya bırakılmıyor": "Unreal: no more stray files left in the game folder",
+    "Çeviri belleğinde benzer satır arama yaklaşık 3 kat hızlı": "Finding similar lines in translation memory is about 3 times faster",
 }

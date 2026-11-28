@@ -45,7 +45,7 @@ import text_fit
 import cloud_providers
 from user_errors import describe_error
 
-APP_VERSION = "1.0.9"
+APP_VERSION = "1.0.10"
 from paths import APP_DIR, FROZEN, GLOSSARY_DIR, ICON_FILE, RES_DIR, WEB_DIR, seed_user_files
 SOUNDS_DIR = RES_DIR / "assets"
 import gpu_runtime
@@ -94,18 +94,17 @@ DEFAULT_SETTINGS = {
 }
 # Güncelleme penceresinde ve GitHub sürüm notunda gösterilir; ayrıntılar CHANGELOG.md'de. Her sürümde yenilenmeli:
 # WHATS_NEW_VERSION, APP_VERSION'la aynı değilse sürüm derlemesi durur (build_exe.py --check-tag).
-WHATS_NEW_VERSION = "1.0.9"
+WHATS_NEW_VERSION = "1.0.10"
 WHATS_NEW = [
-    "Yeni motorlar: Godot, TyranoScript, KiriKiri ve WOLF RPG",
-    "WOLF RPG: şifreli Data.wolf arşivleri ve veritabanı (eşya, beceri, karakter adları)",
-    "Unity Localization tabloları ve Godot betiklerindeki metinler dosyadan çevrilir",
-    "Yerel model kitaplığı: 12 model kaliteye göre sıralı; OPUS-MT ve NLLB artık PyTorch'suz",
-    "Yeni bulut sağlayıcıları: DeepSeek, Mistral, Grok, Groq, OpenRouter, Qwen ve daha fazlası",
-    "Toplu çeviri: oyunları sıraya ekle, teker teker çevrilsin",
-    "Editör: kutuya sığmayan satırlar işaretlenir ve yapay zekâyla düzeltilir",
-    "Elle yaptığın düzeltmeler ve karakter adları diğer oyunlarda da kullanılır",
-    "Altyazı (.srt, .vtt, .ass) çevirisi ve ekran çevirisini sesli okuma",
-    "Maskot Capri eşliğinde tanıtım turu ve her sayfa için kısa anlatım",
+    "Ünlemler (Hmm, Oh..., Uh?) artık doğru ve tutarlı çevriliyor",
+    "Unity: oyunun fontunda olmayan harfler tek tıkla ekleniyor",
+    "RPG Maker MV / MZ: eksik harfler için yedek font",
+    "OPUS-MT ve NLLB, NVIDIA ekran kartında çok daha hızlı",
+    "Editör: bir satırı birden fazla modelle karşılaştır",
+    "Canlı ekran çevirisi, oyun penceresi taşınınca onunla birlikte kayıyor",
+    "Ren'Py: yeni OPUS-MT / NLLB modelleriyle yerel çeviri düzeltildi",
+    "Unreal: oyun klasörüne gereksiz dosya bırakılmıyor",
+    "Çeviri belleğinde benzer satır arama yaklaşık 3 kat hızlı",
 ]
 UI_PORT = 42001
 QUEUE_ASK_TIMEOUT = 60      # toplu çeviride onay sorusu en çok bu kadar bekler
