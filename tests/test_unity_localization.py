@@ -11,7 +11,7 @@ import pytest
 
 import app_modern
 import unity_localization as ul
-from test_app import fake_ollama, make_bridge, run_sync  # noqa: F401 (fixture)
+from test_app import make_bridge, run_sync
 from test_ux import _unity_game
 
 

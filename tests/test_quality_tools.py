@@ -10,7 +10,7 @@ import pytest
 import app_modern
 import providers
 import text_fit
-from test_app import fake_ollama, make_bridge, make_rpgmaker_game, run_sync  # noqa: F401 (fixture)
+from test_app import make_bridge, make_rpgmaker_game, run_sync
 
 
 def _mv_game(root: Path, lines, face="") -> Path:

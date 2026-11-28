@@ -13,7 +13,6 @@ import engine_wolf as ew
 import wolf_archive as wa
 import wolf_formats as wf
 from test_wolf import make_common, make_map
-from test_app import fake_ollama  # noqa: F401 (fixture)
 from wolf_dxa_writer import build_v56, build_v8, huffman_encode, lz_encode
 
 

@@ -1,3 +1,10 @@
+"""
+Capri — Ren'Py oyunları
+=======================
+Oyunun `game/` klasöründeki .rpy / .rpyc / .rpa dosyalarından Ren'Py'nin kendi çeviri şablonları (tl/<dil>) üretilir,
+çevrilir ve oyunun Ren'Py'siyle derlenip denetlenir. Türkçe font yaması, dil düğmesi, karakter adları, bağlam (konuşan
+karakter), ünlem tablosu ve yerel OPUS-MT / NLLB yolu da buradadır.
+"""
 from __future__ import annotations
 
 import ast
@@ -530,47 +537,6 @@ def backup_translation(info: GameInfo, log: LogFn = print) -> Path | None:
             archive.write(support, support.relative_to(info.root))
     log(f"Yedek oluşturuldu: {target}")
     return target
-
-
-def list_translation_backups(info: GameInfo) -> list[Path]:
-    backup_dir = info.root / "_turkish_backups"
-    if not backup_dir.exists():
-        return []
-    return sorted(
-        backup_dir.glob("turkish_backup_*.zip"),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
-
-
-IMAGE_UI_TERMS = (
-    "button",
-    "buttons",
-    "menu",
-    "main_menu",
-    "mainmenu",
-    "gui/",
-    "phone",
-    "task",
-    "quest",
-    "hint",
-    "notify",
-    "notification",
-    "warning",
-    "warn",
-    "disclaimer",
-    "language",
-    "pref",
-    "preferences",
-    "gallery",
-    "choice",
-    "back",
-    "continue",
-    "start",
-    "load",
-    "save",
-    "quit",
-)
 
 
 def protect_runtime_cache(game_dir: Path) -> tuple[Path, bool]:
@@ -1799,20 +1765,6 @@ def parse_editor_json(text: str) -> dict[int, str]:
     return result
 
 
-def parse_editor_translation(text: str) -> str:
-    match = re.search(r"<TR>\s*(.*?)\s*</TR>", text, flags=re.IGNORECASE | re.DOTALL)
-    if match and match.group(1).strip().casefold() not in {"çeviri", "?eviri"}:
-        return match.group(1).strip()
-    cleaned = text.strip()
-    cleaned = re.sub(
-        r"^(?:Türkçe\s+)?(?:çeviri|cevap)\s*:\s*",
-        "",
-        cleaned,
-        flags=re.IGNORECASE,
-    ).strip()
-    return cleaned
-
-
 def english_residue_ratio(text: str) -> float:
     plain = PROTECTED.sub(" ", text)
     words = re.findall(r"[A-Za-z]{2,}", plain.lower())
@@ -2536,46 +2488,15 @@ def translate_with_transformers(
     target_lang: str = "tr",
     source_lang: str = "en",
 ):
-    import torch
-    from engine_common import NLLB_LANG_CODES
+    # Model yükleme ve parti çevirisi ortak motordan: CTranslate2 (yeni indirmeler) ya da PyTorch (eski kurulumlar)
+    from engine_common import TranslationEngine
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.float16 if device == "cuda" else torch.float32
-    selected_model = selected_model.casefold()
-    if selected_model == "nllb":
-        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
-
-        log(
-            "Model yükleniyor: NLLB kaliteli "
-            f"({'GPU' if device == 'cuda' else 'CPU'})..."
-        )
-        tokenizer = AutoTokenizer.from_pretrained(
-            str(model_dir),
-            local_files_only=True,
-            src_lang=NLLB_LANG_CODES.get(source_lang, "eng_Latn"),
-        )
-        model = AutoModelForSeq2SeqLM.from_pretrained(
-            str(model_dir),
-            local_files_only=True,
-            dtype=dtype,
-        ).to(device).eval()
-        forced_bos_token_id = tokenizer.convert_tokens_to_ids(NLLB_LANG_CODES.get(target_lang, "tur_Latn"))
-        max_batch_size = 32 if device == "cuda" else 4
-        token_budget = 900 if device == "cuda" else 256
-    else:
-        from transformers import MarianMTModel, MarianTokenizer
-
-        log(
-            "Model yükleniyor: OPUS hızlı "
-            f"({'GPU' if device == 'cuda' else 'CPU'})..."
-        )
-        tokenizer = MarianTokenizer.from_pretrained(str(model_dir))
-        model = MarianMTModel.from_pretrained(
-            str(model_dir), dtype=dtype
-        ).to(device).eval()
-        forced_bos_token_id = None
-        max_batch_size = 96 if device == "cuda" else 16
-        token_budget = 1200 if device == "cuda" else 512
+    engine = TranslationEngine(model_dir, selected_model.casefold(), log=log, source_lang=source_lang,
+                               target_lang=target_lang)
+    engine.load_model()
+    tokenizer = engine._tokenizer
+    device = engine._device
+    max_batch_size, token_budget = engine._max_batch, engine._token_budget
 
     en_pre, tr_post = load_terms_rules()
     masked = []
@@ -2593,29 +2514,7 @@ def translate_with_transformers(
     order = sorted(range(len(masked)), key=lengths.__getitem__)
 
     def run_batch(values: list[str], beams: int = 2):
-        if not values:
-            return []
-        encoded = tokenizer(
-            values,
-            return_tensors="pt",
-            padding=True,
-            truncation=True,
-            max_length=512,
-        ).to(device)
-        longest_source = int(encoded["attention_mask"].sum(dim=1).max().item())
-        output_limit = min(320, max(32, int(longest_source * 1.6) + 24))
-        with torch.inference_mode():
-            generate_args = {
-                "max_new_tokens": output_limit,
-                "num_beams": beams,
-                "early_stopping": True,
-                "no_repeat_ngram_size": 3,
-                "repetition_penalty": 1.08,
-            }
-            if forced_bos_token_id is not None:
-                generate_args["forced_bos_token_id"] = forced_bos_token_id
-            generated = model.generate(**encoded, **generate_args)
-        return tokenizer.batch_decode(generated, skip_special_tokens=True)
+        return engine._run_batch(values, beams) if values else []
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     batches = []
@@ -2656,7 +2555,9 @@ def translate_with_transformers(
         except RuntimeError as error:
             out_of_memory = "out of memory" in str(error).lower()
             if device == "cuda" and out_of_memory:
-                torch.cuda.empty_cache()
+                if engine.backend == "torch":
+                    import torch
+                    torch.cuda.empty_cache()
                 if len(indexes) > 1:
                     middle = len(indexes) // 2
                     pending.appendleft(indexes[middle:])
@@ -2733,9 +2634,8 @@ def translate_with_transformers(
             f"Çevrildi: {done}/{len(order)} "
             f"(parti {batch_number}, boyut {len(indexes)}, azami {longest} token)"
         )
-    del model
-    if device == "cuda":
-        torch.cuda.empty_cache()
+    engine.unload_model()
+
 
 def translate_templates(
     tl_dir: Path,

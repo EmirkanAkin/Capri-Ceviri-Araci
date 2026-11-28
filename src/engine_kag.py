@@ -13,12 +13,12 @@ from __future__ import annotations
 
 import re
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import kag_script
-from archives import AsarContainer, Container, DirContainer, Xp3Archive, Xp3Container, ZipContainer
+from archives import AsarContainer, Container, DirContainer, Xp3Container, ZipContainer
 
 LogFn = Callable[[str], None]
 PROTECTED_KAG = kag_script.PROTECTED_KAG

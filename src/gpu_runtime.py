@@ -1,10 +1,11 @@
 """
-Capri — Yerel model çalışma ortamı (PyTorch + Transformers)
-===========================================================
-Paketlenmiş exe bu kütüphaneleri içermez (PyTorch tek başına ~3 GB; GitHub'ın 2 GB dosya sınırını
-aşar ve bulut motorlarını kullananlar için gereksizdir). Kullanıcı bir yerel model (OPUS-MT / NLLB)
-istediğinde ortam, ekran kartına uygun resmi PyTorch sürümüyle birlikte exe'nin yanındaki
-`runtime/site-packages` klasörüne kurulur (pip gerekmez; wheel dosyaları doğrudan açılır).
+Capri — OPUS-MT / NLLB çalışma ortamı
+=====================================
+Paketlenmiş exe bu kütüphaneleri içermez; gerektiğinde exe'nin yanındaki `runtime/site-packages` klasörüne
+kurulur (pip gerekmez; PyPI'daki wheel dosyaları SHA-256 doğrulanıp doğrudan açılır):
+- CTranslate2 + sentencepiece (~25 MB): yeni indirilen OPUS-MT / NLLB modelleri bununla işlemcide çalışır.
+- NVIDIA cuBLAS (isteğe bağlı, ~550 MB indirme): aynı modeller ekran kartında çalışır.
+- PyTorch + Transformers (~3 GB): yalnızca eski (PyTorch biçimli) kurulumlar için.
 Kaynak koddan çalışırken kurulu kütüphaneler varsa hiçbir şey indirilmez.
 """
 from __future__ import annotations
@@ -46,7 +47,6 @@ CT2_PACKAGES: List[Tuple[str, str, str]] = [
     ("numpy", "2.4.6", "numpy"), ("pyyaml", "6.0.3", "yaml"), ("sentencepiece", "0.2.2", "sentencepiece"),
     ("ctranslate2", "4.9.1", "ctranslate2"),
 ]
-CT2_ESTIMATE_MB = 40
 # CTranslate2'nin ekran kartında çalışması için NVIDIA cuBLAS (resmî PyPI paketi). Paketten yalnızca gereken iki DLL
 # açılır (~770 MB); NVIDIA kartı olmayanlar ve işlemcide yetinenler için hiç indirilmez.
 CUBLAS_PACKAGE = ("nvidia-cublas-cu12", "12.9.2.10")

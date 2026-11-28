@@ -5,7 +5,7 @@ kimlik bilgisi deposu, bağlamlı çeviri ve diğerleri.
 import json
 
 import app_modern
-from test_app import fake_ollama, make_bridge, make_rpgmaker_game, run_sync  # noqa: F401
+from test_app import make_bridge, make_rpgmaker_game, run_sync
 
 
 # ── Sürükle-bırak ────────────────────────────────────────────────────────────

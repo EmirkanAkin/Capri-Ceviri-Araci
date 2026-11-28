@@ -8,17 +8,17 @@ sözlük, kalite kontrol, font doğrulama, ilerleme takibi ve yedekleme.
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import difflib
 import hashlib
 import io
+import itertools
 import json
 import os
 import re
-import shutil
 import struct
 import time
-import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -333,6 +333,10 @@ class TranslationCache:
         self._data: dict[str, str] = data if data is not None else {}
         self._dirty = False
         self._lower: dict[str, str] = {}  # get_fuzzy için küçük harf önbelleği
+        self._by_len: dict[int, list[tuple[int, str, str]]] = {}  # get_fuzzy uzunluk dizini (_length_index)
+        self._lens: list[int] = []
+        self._indexed = 0
+        self._indexed_for: dict[str, str] | None = None
 
     def load(self) -> None:
         if self.path.exists():
@@ -375,40 +379,72 @@ class TranslationCache:
     def get_fuzzy(self, key: str, threshold: float = 0.75) -> str | None:
         """
         Bulanık eşleştirme ile en yakın önbellek kaydını bul.
-        Eşik altındaysa None döner.
+        Eşik altındaysa None döner. Eşit benzerlikte önbelleğe önce eklenen kayıt kazanır.
         """
         if not self._data or not key:
             return None
-        best_match: str | None = None
-        best_ratio = 0.0
-        key_lower = key.lower()
         # Kısa metinlerde tam eşleşme gereksin
         if len(key) < 6:
             return self._data.get(key)
+        key_lower = key.lower()
         key_len = len(key_lower)
-        lower = self._lower
+        by_len, lens = self._length_index()
+        data = self._data
         matcher = difflib.SequenceMatcher(None, key_lower, "")
-        for source, target in self._data.items():
-            if not source or not target:
-                continue
-            source_lower = lower.get(source)
-            if source_lower is None:
-                source_lower = lower[source] = source.lower()
-            # ratio() için ucuz üst sınırlar: sonucu değiştirmeden ağır
-            # karşılaştırmayı yalnızca kazanma ihtimali olan adaylara uygula.
-            total = key_len + len(source_lower)
-            bound = 2.0 * min(key_len, len(source_lower)) / total
-            if bound < threshold or bound <= best_ratio:
-                continue
-            matcher.set_seq2(source_lower)
-            quick = matcher.quick_ratio()
-            if quick < threshold or quick <= best_ratio:
-                continue
-            ratio = matcher.ratio()
-            if ratio > best_ratio and ratio >= threshold:
-                best_ratio = ratio
-                best_match = target
-        return best_match
+        best_ratio, best_order, best_source = 0.0, -1, None
+        # ratio() en çok 2·min(a,b)/(a+b) olabilir; bu sınır uzunluk farkı büyüdükçe düşer. Uzunluklar sınırı en yüksek
+        # olandan başlayarak (anahtarın uzunluğundan dışa doğru) gezilir; sınır eşiğin ya da bulunan en iyi oranın altına
+        # inince kalan adayların hiçbiri kazanamayacağı için arama biter.
+        right = bisect.bisect_left(lens, key_len)
+        left = right - 1
+        while left >= 0 or right < len(lens):
+            if right < len(lens) and (left < 0 or lens[right] * lens[left] <= key_len * key_len):
+                length = lens[right]
+                right += 1
+            else:
+                length = lens[left]
+                left -= 1
+            bound = 2.0 * min(key_len, length) / (key_len + length)
+            if bound < threshold or bound < best_ratio:
+                break
+            for order, source, source_lower in by_len[length]:
+                if bound == best_ratio and order > best_order:
+                    continue
+                matcher.set_seq2(source_lower)
+                quick = matcher.quick_ratio()
+                if quick < threshold or quick < best_ratio or (quick == best_ratio and order > best_order):
+                    continue
+                ratio = matcher.ratio()
+                if ratio < threshold or ratio < best_ratio or (ratio == best_ratio and order > best_order):
+                    continue
+                if data.get(source):        # çevirisi sonradan boşaltılmış kayıtlar sayılmaz
+                    best_ratio, best_order, best_source = ratio, order, source
+        return data[best_source] if best_source is not None else None
+
+    def _length_index(self) -> tuple[dict[int, list[tuple[int, str, str]]], list[int]]:
+        """get_fuzzy için {uzunluk: [(ekleme sırası, kaynak, küçük harfli kaynak)]} dizini. Sözlük paylaşıldığı için
+        dışarıdan da büyüyebilir; yalnızca yeni eklenen kayıtlar dizine katılır, sözlük değişirse baştan kurulur."""
+        data = self._data
+        if self._indexed_for is not data or self._indexed > len(data):
+            self._by_len, self._lens, self._indexed, self._indexed_for = {}, [], 0, data
+        if self._indexed < len(data):
+            by_len, lower = self._by_len, self._lower
+            added = False
+            for order, source in enumerate(itertools.islice(data, self._indexed, None), self._indexed):
+                if not source:
+                    continue
+                source_lower = lower.get(source)
+                if source_lower is None:
+                    source_lower = lower[source] = source.lower()
+                bucket = by_len.get(len(source_lower))
+                if bucket is None:
+                    bucket = by_len[len(source_lower)] = []
+                    added = True
+                bucket.append((order, source, source_lower))
+            if added:
+                self._lens = sorted(by_len)
+            self._indexed = len(data)
+        return self._by_len, self._lens
 
     @property
     def data(self) -> dict[str, str]:
@@ -418,99 +454,6 @@ class TranslationCache:
 # ═══════════════════════════════════════════════════════════════════════════════
 # Kalite Kontrol (QA)
 # ═══════════════════════════════════════════════════════════════════════════════
-
-class QAChecker:
-    """Çeviri kalite kontrol aracı."""
-
-    def __init__(self, protected_pattern: re.Pattern | None = None):
-        self.pattern = protected_pattern
-
-    def check_protected_tokens(self, source: str, target: str) -> bool:
-        """Korunan belirteçlerin kaynak ve hedefte eşleştiğini doğrula."""
-        if self.pattern is None:
-            return True
-        return protected_content_valid(source, target, self.pattern)
-
-    def check_length_ratio(
-        self,
-        source: str,
-        target: str,
-        min_r: float = 0.3,
-        max_r: float = 3.0,
-    ) -> bool:
-        """Kaynak-hedef uzunluk oranının kabul edilebilir aralıkta olduğunu doğrula."""
-        if not source:
-            return True
-        ratio = len(target) / max(1, len(source))
-        return min_r <= ratio <= max_r
-
-    def check_empty(self, source: str, target: str) -> bool:
-        """Kaynak doluyken hedefin boş olmadığını doğrula."""
-        return not (source and not target)
-
-    def check_mask_artifacts(self, target: str) -> bool:
-        """Maske artıklarının olmadığını doğrula."""
-        return "XPH" not in target and not re.search(r"}X(?=\{|\n)", target)
-
-    def check_english_residue(
-        self, target: str, max_ratio: float = 0.5
-    ) -> bool:
-        """İngilizce kalıntı oranının kabul edilebilir seviyede olduğunu doğrula."""
-        return english_residue_ratio(target, self.pattern) < max_ratio
-
-    def check_duplicate_translation(
-        self, source: str, target: str
-    ) -> bool:
-        """Çevirinin kaynağın aynısı olmadığını kontrol et (hâlâ İngilizce)."""
-        if not source or not target:
-            return True
-        # Sadece alfabetik metinlerde kontrol et
-        if not re.search(r"[A-Za-z]{3,}", source):
-            return True
-        return source.strip().lower() != target.strip().lower()
-
-    def full_check(
-        self, source: str, target: str
-    ) -> dict[str, bool]:
-        """Tüm kontrolleri çalıştır ve sonuçları döndür."""
-        return {
-            "protected_tokens": self.check_protected_tokens(source, target),
-            "length_ratio": self.check_length_ratio(source, target),
-            "not_empty": self.check_empty(source, target),
-            "no_mask_artifacts": self.check_mask_artifacts(target),
-            "low_english_residue": self.check_english_residue(target),
-            "not_duplicate": self.check_duplicate_translation(source, target),
-        }
-
-    def run_batch(
-        self, pairs: list[tuple[str, str]]
-    ) -> dict[str, int]:
-        """Toplu QA kontrolü çalıştır ve özet istatistikleri döndür."""
-        stats: dict[str, int] = {
-            "checked": 0,
-            "token_errors": 0,
-            "empty_errors": 0,
-            "mask_artifacts": 0,
-            "length_errors": 0,
-            "english_residue": 0,
-            "duplicate_errors": 0,
-        }
-        for source, target in pairs:
-            stats["checked"] += 1
-            if not self.check_protected_tokens(source, target):
-                stats["token_errors"] += 1
-            if not self.check_empty(source, target):
-                stats["empty_errors"] += 1
-            if not self.check_mask_artifacts(target):
-                stats["mask_artifacts"] += 1
-            if not self.check_length_ratio(source, target):
-                stats["length_errors"] += 1
-            if not self.check_english_residue(target):
-                stats["english_residue"] += 1
-            if not self.check_duplicate_translation(source, target):
-                stats["duplicate_errors"] += 1
-        return stats
-
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Font Kontrolü
@@ -566,7 +509,6 @@ class FontChecker:
             data = f.read(12)
             if len(data) < 12:
                 return codepoints
-            sfversion = data[:4]
             num_tables = struct.unpack(">H", data[4:6])[0]
 
             # Tablo dizinini oku
@@ -788,72 +730,6 @@ class ProgressTracker:
 # Yedekleme Yöneticisi
 # ═══════════════════════════════════════════════════════════════════════════════
 
-class BackupManager:
-    """ZIP tabanlı yedekleme ve geri yükleme yöneticisi."""
-
-    @staticmethod
-    def create_backup(
-        source_dir: Path,
-        backup_dir: Path,
-        prefix: str = "backup",
-        log: LogFn = print,
-    ) -> Path | None:
-        """Kaynak klasörü ZIP olarak yedekle."""
-        if not source_dir.exists():
-            return None
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        target = backup_dir / f"{prefix}_{stamp}.zip"
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-            for path in source_dir.rglob("*"):
-                if path.is_file():
-                    try:
-                        archive.write(path, path.relative_to(source_dir.parent))
-                    except (OSError, ValueError):
-                        continue
-        log(f"Yedek oluşturuldu: {target}")
-        return target
-
-    @staticmethod
-    def list_backups(
-        backup_dir: Path, prefix: str = "backup"
-    ) -> list[Path]:
-        """Yedekleri listele (en yeniden en eskiye)."""
-        if not backup_dir.exists():
-            return []
-        return sorted(
-            backup_dir.glob(f"{prefix}_*.zip"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-
-    @staticmethod
-    def restore_backup(
-        backup_path: Path,
-        target_dir: Path,
-        log: LogFn = print,
-    ) -> None:
-        """Yedekten geri yükle."""
-        if not backup_path.exists():
-            raise FileNotFoundError(f"Yedek bulunamadı: {backup_path}")
-        target_dir_resolved = target_dir.resolve()
-        with zipfile.ZipFile(backup_path, "r") as archive:
-            for member in archive.infolist():
-                if member.is_dir():
-                    continue
-                # Güvenlik kontrolü
-                member_path = Path(member.filename)
-                if member_path.is_absolute() or ".." in member_path.parts:
-                    continue
-                dest = (target_dir_resolved / member_path).resolve()
-                if target_dir_resolved not in dest.parents and dest != target_dir_resolved:
-                    continue
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(member) as src, dest.open("wb") as out:
-                    shutil.copyfileobj(src, out)
-        log(f"Yedekten geri yüklendi: {backup_path}")
-
-
 # ═══════════════════════════════════════════════════════════════════════════════
 # Çeviri Motoru (OPUS / NLLB ortak yükleyici ve toplu çevirici)
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -958,34 +834,6 @@ def get_model_info(kind: str, base_dir: Path) -> ModelInfo:
     )
 
 
-def model_ready(kind: str, base_dir: Path) -> bool:
-    """Modelin indirilmiş ve hazır olduğunu kontrol et."""
-    if kind == "gemini":
-        try:
-            from providers import load_provider_config
-            if load_provider_config().gemini_keys:
-                return True
-        except Exception:
-            pass
-        candidates = [
-            base_dir / "gemini_api_key.txt",
-            Path("c:/RenPyTurkce/gemini_api_key.txt"),
-            Path("C:/TurkceCeviri/gemini_api_key.txt"),
-        ]
-        return any(p.exists() and bool(p.read_text(encoding="utf-8").strip()) for p in candidates)
-    if kind == "ollama":
-        return ollama_service_running()
-    info = get_model_info(kind, base_dir)
-    for name, expected in info.files.items():
-        path = info.directory / name
-        if name == "pytorch_model.bin" and not path.exists():
-            # fp16'ya küçültülmüş model: safetensors yaklaşık yarı boyuttadır
-            path, expected = info.directory / "model.safetensors", expected // 2 - 1_000_000
-        if not path.exists() or path.stat().st_size < max(1, expected - 16):
-            return False
-    return True
-
-
 def ollama_service_running() -> bool:
     """Ollama servisinin çalışıp çalışmadığını kontrol et."""
     try:
@@ -994,19 +842,6 @@ def ollama_service_running() -> bool:
             return r.status == 200
     except Exception:
         return False
-
-
-def ollama_list_models() -> list[str]:
-    """Ollama üzerinde yüklü modelleri listele."""
-    try:
-        import json as _json
-        import urllib.request as _req
-        with _req.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
-            data = _json.loads(r.read())
-            return [m["name"] for m in data.get("models", [])]
-    except Exception:
-        return []
-
 
 
 # Uygulama dil kodu → NLLB-200 (FLORES-200) kodu

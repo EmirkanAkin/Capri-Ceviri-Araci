@@ -13,7 +13,6 @@ from pathlib import Path
 
 import pytest
 
-import app_modern
 from cdp_client import CDP
 from i18n_en import EN
 from test_app import make_bridge

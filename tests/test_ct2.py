@@ -77,6 +77,34 @@ class _Result:
         self.hypotheses = [hyp]
 
 
+def _fake_ct2(monkeypatch):
+    class Translator:
+        def __init__(self, path, device, compute_type, **kw):
+            pass
+
+        def translate_batch(self, sources, target_prefix=None, **kw):
+            return [_Result((target_prefix[0] if target_prefix else []) + s[:-1]) for s in sources]
+
+    monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(
+        Translator=Translator, get_cuda_device_count=lambda: 0))
+    monkeypatch.setitem(sys.modules, "sentencepiece", types.SimpleNamespace(SentencePieceProcessor=lambda **k: _Sp()))
+
+
+def test_renpy_local_opus_uses_ct2_model_without_pytorch(tmp_path, monkeypatch):
+    """Ren'Py'nin yerel OPUS/NLLB yolu da CTranslate2 modelleriyle çalışır (eskiden yalnızca PyTorch'u biliyordu)."""
+    import engine_renpy
+    model = tmp_path / "model_opus_ct2"
+    model.mkdir()
+    (model / "model.bin").write_bytes(b"x")
+    monkeypatch.setitem(sys.modules, "torch", None)            # PyTorch kurulu değil
+    _fake_ct2(monkeypatch)
+    tl = tmp_path / "tl" / "Turkish"
+    tl.mkdir(parents=True)
+    (tl / "a.rpy").write_text('translate Turkish s1:\n\n    # e "hello there friend"\n    e ""\n', encoding="utf-8")
+    engine_renpy.translate_templates(tl, model, tmp_path / "c.json", None, log=lambda s: None, model_kind="opus")
+    assert 'e "HELLO THERE FRIEND"' in (tl / "a.rpy").read_text(encoding="utf-8")
+
+
 def test_ct2_engine_translates_with_nllb_language_codes(tmp_path, monkeypatch):
     (tmp_path / "model.bin").write_bytes(b"x")
     seen = {}

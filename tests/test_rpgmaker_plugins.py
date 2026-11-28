@@ -1,9 +1,7 @@
 """RPG Maker MV/MZ eklenti parametreleri (js/plugins.js): yalnızca arayüz yazıları çevrilir, kod/dosya/anahtar değil."""
 import json
-from pathlib import Path
 
 import engine_rpgmaker as rm
-from test_app import fake_ollama  # noqa: F401 (fixture)
 
 PLUGINS = [
     {"name": "MenuLabels", "status": True, "description": "Menü yazıları",

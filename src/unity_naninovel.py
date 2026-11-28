@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 LogFn = Callable[[str], None]
 RUNTIME_DLL = "Elringus.Naninovel.Runtime.dll"

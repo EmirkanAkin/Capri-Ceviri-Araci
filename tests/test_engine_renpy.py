@@ -1,6 +1,4 @@
 """engine_renpy.py birim testleri."""
-import json
-import re
 import tempfile
 from pathlib import Path
 
@@ -297,7 +295,7 @@ def test_compile_check_passes_clean_translation_and_skips_without_executable(tmp
 
 def test_compile_check_with_a_real_renpy_game(tmp_path):
     """CAPRI_RENPY_SAMPLE: bir Ren'Py oyununun KOPYASI (oyunun kendisi değil). Çeviri dosyası bozulur, denetim düzeltir."""
-    import os, shutil
+    import os
     import pytest
     import engine_renpy
     sample = os.environ.get("CAPRI_RENPY_SAMPLE")

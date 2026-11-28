@@ -5,7 +5,7 @@ import os
 import pytest
 
 import app_modern
-from test_app import make_bridge, make_rpgmaker_game, run_sync  # noqa: F401
+from test_app import make_bridge, make_rpgmaker_game
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows kilidi")
@@ -167,7 +167,6 @@ def test_ui_dictionary_is_generated_once_and_falls_back_safely(tmp_path):
 
 
 def test_switching_ui_language_also_switches_target(tmp_path, monkeypatch):
-    import i18n
     bridge = make_bridge(tmp_path, monkeypatch)
     monkeypatch.setattr(app_modern, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(bridge, "_ui_translator", lambda code: (lambda lines: {l: "NL " + l for l in lines}))

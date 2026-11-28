@@ -356,7 +356,7 @@ def read_resource(data: bytes) -> Resource:
     if r.u32():
         raise GodotFormatError("Büyük endian kaynak desteklenmiyor")
     real64 = r.u32()
-    major, _minor, fmt = r.u32(), r.u32(), r.u32()
+    major, _minor, _fmt = r.u32(), r.u32(), r.u32()
     rtype = r.ustr()
     importmd = r.u64()
     flags = 0

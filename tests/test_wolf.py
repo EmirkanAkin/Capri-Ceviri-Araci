@@ -9,10 +9,9 @@ import lz4.block
 import pytest
 
 import app_modern
-import engine_wolf as ew
 import providers
 import wolf_formats as wf
-from test_app import fake_ollama, make_bridge, run_sync  # noqa: F401 (fixture)
+from test_app import make_bridge, run_sync
 
 
 def s(text, utf8):

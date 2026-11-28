@@ -3,7 +3,6 @@ GDScript betiklerine gömülü metinler: düz metin (.gd), Godot 3 derlenmiş (.
 belirteçler (GDSC 101, zstd). İkili örnekler tests/data altındaki gerçek Godot 3.6.3 / 4.7.2 paketlerinden okunur.
 """
 import json
-import shutil
 import struct
 from pathlib import Path
 

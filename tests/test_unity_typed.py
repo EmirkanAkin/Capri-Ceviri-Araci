@@ -2,7 +2,6 @@
 okuyucunun indirilip doğrulanması ve uygulamaya bağlanması."""
 import hashlib
 import io
-import json
 import os
 import zipfile
 from pathlib import Path
@@ -344,7 +343,6 @@ def test_letter_spaced_titles_are_translated_collapsed(monkeypatch, tmp_path):
 def test_player_log_missing_glyphs_are_read_and_forced_on_next_write(tmp_path, monkeypatch):
     """Oyun çalışırken TextMeshPro'nun "bulunamadı" dediği harfler (Player.log) bulunur; sonraki yazımda en yakın harfle
     yazılır. app.info'daki ad yol geçişi içeriyorsa kayıt aranmaz."""
-    import os
     import time as _time
     from types import SimpleNamespace
     import engine_unity
@@ -375,7 +373,6 @@ def test_unity_glyph_advice_ignores_letters_not_in_our_translation(tmp_path, mon
     import json
     import time as _time
     from types import SimpleNamespace
-    import app_modern
     from test_app import make_bridge
     data = tmp_path / "Oyun_Data"
     data.mkdir()

@@ -10,7 +10,6 @@ import engine_common
 import local_llm
 import providers
 from test_app import make_bridge
-from test_local_llm import fake_runtime  # noqa: F401 (fixture)
 
 
 def test_every_model_has_measured_quality_and_a_plain_description():

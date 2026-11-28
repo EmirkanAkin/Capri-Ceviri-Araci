@@ -12,7 +12,6 @@ import shutil
 import sys
 from pathlib import Path
 
-APP_NAME = "Capri"
 FROZEN = bool(getattr(sys, "frozen", False))
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
@@ -20,7 +19,6 @@ WEB_DIR = RES_DIR / "web"
 ICON_FILE = RES_DIR / "assets" / "capri.ico"
 # Kullanıcının düzenleyebildiği sözlükler (exe sürümünde ilk açılışta paketten kopyalanır)
 GLOSSARY_DIR = APP_DIR / "data"
-USER_DIR = APP_DIR / "portable_cache"
 SEED_FILES = ("glossary.json", "glossary_rpgm.json", "glossary_nsfw.json", "terms.json")
 
 

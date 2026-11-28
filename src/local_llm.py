@@ -242,11 +242,6 @@ def remove_model(model_id: str) -> None:
     model_path(model_id).unlink(missing_ok=True)
 
 
-def remove_runtime(flavor: str) -> None:
-    SERVER.stop()
-    shutil.rmtree(runtime_path(flavor), ignore_errors=True)
-
-
 # ── Sunucu ───────────────────────────────────────────────────────────────────
 def _kill_with_parent(process: subprocess.Popen) -> None:
     """Capri kapanır ya da çökerse sunucu da kapansın (Windows iş nesnesi, KILL_ON_JOB_CLOSE)."""

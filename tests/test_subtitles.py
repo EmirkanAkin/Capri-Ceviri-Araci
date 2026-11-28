@@ -1,12 +1,11 @@
 """Altyazı çevirisi: SRT, WebVTT ve ASS/SSA. Zaman kodları, stil satırları ve etiketler aynen kalmalı."""
-import json
 
 import pytest
 
 import app_modern
 import providers
 import subtitles
-from test_app import fake_ollama, make_bridge, run_sync  # noqa: F401 (fixture)
+from test_app import make_bridge, run_sync
 
 SRT = ("1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Where are you going?</i>\r\n\r\n"
        "2\r\n00:00:04,000 --> 00:00:06,000\r\nTo the castle.\r\nCome with me.\r\n\r\n"

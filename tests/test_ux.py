@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import app_modern
-from test_app import fake_ollama, make_bridge, make_rpgmaker_game, run_sync  # noqa: F401
+from test_app import make_bridge, make_rpgmaker_game, run_sync
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 

@@ -1,6 +1,11 @@
+"""
+Capri — RPG Maker oyunları
+==========================
+MV / MZ: `data/*.json` (diyalog, seçenekler, veritabanı, terimler) ve `js/plugins.js` arayüz metinleri.
+XP / VX / VX Ace: Ruby Marshal veri dosyaları (rgss_marshal) ve şifreli arşivler (rgss_archive).
+"""
 import json
 import re
-import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -8,7 +13,6 @@ from fileio import atomic_write
 
 # engine_common modülünden gerekli içe aktarımlar
 from engine_common import (
-    QAChecker,
     LogFn
 )
 
@@ -78,60 +82,6 @@ def join_speaker(texts: List[str], translations: Dict[str, str]) -> Dict[str, st
         result[text] = f"{m.group(1)}{new_name}{m.group(3)}{new_body}"
     return result
 
-
-RPGM_BUILTIN_GLOSSARY = {
-    'Level': 'Seviye', 'Lv': 'Sv', 'HP': 'HP', 'MP': 'MP', 'TP': 'TP',
-    'EXP': 'Tecrübe', 'Attack': 'Saldırı', 'Defense': 'Savunma',
-    'M.Attack': 'B.Saldırı', 'M.Defense': 'B.Savunma', 'Agility': 'Çeviklik',
-    'Luck': 'Şans', 'Max HP': 'Azami HP', 'Max MP': 'Azami MP',
-    'Fight': 'Savaş', 'Escape': 'Kaç', 'Guard': 'Savun',
-    'Item': 'Eşya', 'Skill': 'Yetenek', 'Equip': 'Kuşan',
-    'Status': 'Durum', 'Formation': 'Diziliş', 'Save': 'Kaydet',
-    'Game End': 'Oyun Sonu', 'Options': 'Seçenekler',
-    'Weapon': 'Silah', 'Armor': 'Zırh', 'Key Item': 'Anahtar Eşya',
-    'Accessory': 'Aksesuar', 'Shield': 'Kalkan', 'Helmet': 'Kask',
-    'Body': 'Beden', 'Buy': 'Satın Al', 'Sell': 'Sat',
-    'Quantity': 'Adet', 'Possession': 'Miktar',
-    'New Game': 'Yeni Oyun', 'Continue': 'Devam Et', 'Quit': 'Çıkış',
-    'To Title': 'Ana Menü', 'Cancel': 'İptal', 'OK': 'Tamam',
-    'Yes': 'Evet', 'No': 'Hayır', 'Gold': 'Altın',
-    'Physical Attack': 'Fiziksel Saldırı', 'Magic Attack': 'Büyü Saldırısı',
-    'Always': 'Her Zaman', 'Battle Screen': 'Savaş Ekranı',
-    'Fire': 'Ateş', 'Ice': 'Buz', 'Thunder': 'Yıldırım',
-    'Water': 'Su', 'Earth': 'Toprak', 'Wind': 'Rüzgar',
-    'Light': 'Işık', 'Darkness': 'Karanlık',
-    'Poison': 'Zehir', 'Blind': 'Körlük', 'Silence': 'Sessizlik',
-    'Confusion': 'Kafa Karışıklığı', 'Sleep': 'Uyku', 'Paralysis': 'Felç',
-    'Stun': 'Sersemletme', 'Death': 'Ölüm', 'KO': 'Bayılma',
-    'Normal Attack': 'Normal Saldırı', 'Dual Attack': 'Çift Saldırı',
-    'Critical Hit': 'Kritik Vuruş', 'Health': 'Sağlık',
-    'Inventory': 'Envanter', 'Party': 'Grup', 'Map': 'Harita',
-    'Shop': 'Mağaza', 'Inn': 'Han', 'Church': 'Kilise',
-    'Heal': 'İyileştir', 'Revive': 'Dirilt', 'Cure': 'Tedavi Et',
-    'Buff': 'Güçlendirme', 'Debuff': 'Zayıflatma',
-    'game over': 'oyun bitti', 'Game Over': 'Oyun Bitti',
-    '%1 appeared!': '%1 belirdi!',
-    '%1 attacks!': '%1 saldırıyor!',
-    '%1 was defeated.': '%1 yenildi.',
-    '%1 leveled up!': '%1 seviye atladı!',
-    '%1 learned %2!': '%1, %2 öğrendi!',
-    'A preemptive strike!': 'Baskın saldırı!',
-    'An ambush!': 'Pusu!',
-    '%1 gained!': '%1 kazanıldı!',
-    'Obtained %1!': '%1 elde edildi!',
-    '%1 was found!': '%1 bulundu!',
-    'There is no effect on %1.': '%1 üzerinde etkisi yok.',
-    '%1 is defeated!': '%1 yenildi!',
-    '%1 took %2 damage!': '%1, %2 hasar aldı!',
-    "%1 recovered %2 %3!": "%1, %2 %3 geri kazandı!",
-    "%1's %2 went up by %3!": "%1'in %2 değeri %3 arttı!",
-    "%1's %2 went down by %3!": "%1'in %2 değeri %3 azaldı!",
-    'You defeated %1!': '%1 yenildi!',
-    'Escape was successful.': 'Kaçış başarılı.',
-    'Escape failed.': 'Kaçış başarısız.',
-    'The battle was won!': 'Savaş kazanıldı!',
-    'File': 'Dosya',
-}
 
 @dataclass
 class RPGMakerGameInfo:
@@ -240,144 +190,6 @@ class RubySymbol:
         self.name = name
     def __repr__(self):
         return f":{self.name}"
-
-class MarshalParser:
-    def __init__(self, data: bytes):
-        self.f = io.BytesIO(data)
-        self.symbols = []
-        self.objects = []
-        
-        header = self.f.read(2)
-        if header != b'\x04\x08':
-            raise ValueError(f"Geçersiz Marshal başlığı: {header}")
-            
-    def read_byte(self) -> int:
-        b = self.f.read(1)
-        if not b:
-            raise EOFError()
-        return b[0]
-        
-    def read_fixnum(self) -> int:
-        b = self.read_byte()
-        if b == 0:
-            return 0
-        if 0 < b < 128:
-            if b > 5: return b - 5
-            return int.from_bytes(self.f.read(b), 'little', signed=False)
-        else:
-            if b < 251: return b - 256 + 5
-            return int.from_bytes(self.f.read(256 - b), 'little', signed=True)
-            
-    def read_string(self) -> bytes:
-        length = self.read_fixnum()
-        return self.f.read(length)
-        
-    def read_symlink(self):
-        idx = self.read_fixnum()
-        return self.symbols[idx]
-        
-    def read_object_link(self):
-        idx = self.read_fixnum()
-        return self.objects[idx]
-        
-    def parse(self) -> Any:
-        try:
-            b = self.f.read(1)
-            if not b:
-                raise EOFError()
-                
-            typ = b.decode('ascii')
-            
-            if typ == '0':
-                return None
-            elif typ == 'T':
-                return True
-            elif typ == 'F':
-                return False
-            elif typ == 'i':
-                return self.read_fixnum()
-            elif typ == '"':
-                s_bytes = self.read_string()
-                try:
-                    s = s_bytes.decode('utf-8')
-                except UnicodeDecodeError:
-                    s = s_bytes.decode('shift_jis', errors='ignore')
-                self.objects.append(s)
-                return s
-            elif typ == 'I':
-                obj = self.parse()
-                iv_count = self.read_fixnum()
-                iv = {}
-                for _ in range(iv_count):
-                    key = self.parse()
-                    val = self.parse()
-                    iv[key] = val
-                return obj
-            elif typ == ':':
-                sym = self.read_string().decode('ascii', errors='ignore')
-                rs = RubySymbol(sym)
-                self.symbols.append(rs)
-                return rs
-            elif typ == ';':
-                return self.read_symlink()
-            elif typ == '[':
-                length = self.read_fixnum()
-                arr = []
-                self.objects.append(arr)
-                for _ in range(length):
-                    arr.append(self.parse())
-                return arr
-            elif typ == '{':
-                length = self.read_fixnum()
-                hsh = {}
-                self.objects.append(hsh)
-                for _ in range(length):
-                    k = self.parse()
-                    v = self.parse()
-                    if isinstance(k, RubySymbol):
-                        k = k.name
-                    hsh[k] = v
-                return hsh
-            elif typ == 'o':
-                class_sym = self.parse()
-                cname = class_sym.name if isinstance(class_sym, RubySymbol) else str(class_sym)
-                iv_count = self.read_fixnum()
-                iv = {}
-                ro = RubyObject(cname, iv)
-                self.objects.append(ro)
-                for _ in range(iv_count):
-                    k = self.parse()
-                    v = self.parse()
-                    if isinstance(k, RubySymbol):
-                        k = k.name
-                    elif isinstance(k, str) and k.startswith('@'):
-                        k = k[1:]
-                    iv[k] = v
-                return ro
-            elif typ == 'u':
-                class_sym = self.parse()
-                cname = class_sym.name if isinstance(class_sym, RubySymbol) else str(class_sym)
-                data = self.read_string()
-                ro = RubyObject(cname, {'data': data})
-                self.objects.append(ro)
-                return ro
-            elif typ == '@':
-                return self.read_object_link()
-            elif typ == 'f':
-                s_bytes = self.read_string()
-                f = float(s_bytes.decode('ascii'))
-                self.objects.append(f)
-                return f
-            elif typ == 'c' or typ == 'm':
-                s = self.read_string().decode('ascii')
-                self.objects.append(s)
-                return s
-            else:
-                raise NotImplementedError(f"Marshal tipi desteklenmiyor: {typ}")
-        except EOFError:
-            return None
-
-
 
 @dataclass
 class ExtractedText:
@@ -916,14 +728,6 @@ def write_translations_vxace(
             changed_total += changed
             log(f"Güncellendi: {path.name} ({changed} metin)")
     return changed_total
-
-def qa_rpgmaker_translation(data_dir: Path, engine_type: str) -> Dict[str, int]:
-    """RPG Maker çevirileri için QA testi."""
-    qa = QAChecker()
-    errors = {'missing_control_codes': 0, 'length_ratio_violation': 0}
-    return errors
-
-
 
 
 if __name__ == "__main__":

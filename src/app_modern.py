@@ -727,7 +727,6 @@ def refresh_web_cache(web_dir: Path, storage: Path, version: str) -> bool:
     index.html ile açılabilirdi. Arayüz dosyaları değişince tarayıcı önbelleği temizlenir (yerel veriler korunur).
     """
     import hashlib
-    import shutil
     digest = hashlib.sha1(version.encode("utf-8"))
     for path in sorted(web_dir.rglob("*")):
         if path.is_file():
@@ -1725,9 +1724,10 @@ class CapriBridge:
                     self._ui.emit("analysis", analysis)
                     self._emit_project(game["root"])
             except Exception as exc:
+                detail = describe_error(exc)
                 self._safely(lambda: self._log(traceback.format_exc()))
                 if self._game is game:
-                    self._safely(lambda: self._ui.emit("task_error", {"label": "Analiz", **describe_error(exc)}))
+                    self._safely(lambda: self._ui.emit("task_error", {"label": "Analiz", **detail}))
             finally:
                 if self._game is game:
                     self._ui.emit("analyzing", {"active": False, "path": game["root"]})
@@ -2067,7 +2067,6 @@ class CapriBridge:
             return extract_texts_mv_mz(info.data_dir, log=self._log)
         archive = self._rgss_archive(info)
         if archive:  # analiz: yalnızca Data/ girdileri geçici klasöre açılır, oyuna dokunulmaz
-            import shutil
             import rgss_archive
             preview = DATA_DIR / "rgss_preview"
             shutil.rmtree(preview, ignore_errors=True)
@@ -2720,7 +2719,6 @@ class CapriBridge:
         game["analysis"] = None
 
         if use_bridge:
-            import bepinex_installer
             if not is_bepinex_installed(info.root):
                 self._status("BepInEx ve XUnity.AutoTranslator kuruluyor…")
                 bepinex_installer.install(info.root, runtime=info.runtime, log=self._log)
@@ -2732,7 +2730,6 @@ class CapriBridge:
 
     def _translate_unreal(self, game: Dict[str, Any], failed: set) -> int:
         from engine_unreal import detect_unreal_game, extract_texts_unreal, write_translations_unreal
-        from unreal_modding import generate_ue4ss_translation_config, setup_unreal_mods_folder
         s = self._settings
         info = game["info"] or detect_unreal_game(game["root"])
         if not info.locres_files and info.pak_files:
@@ -2750,11 +2747,7 @@ class CapriBridge:
         translations = self._unreal_translate(unique, failed)
         self._learn_speed(game)
         self._stage("write", "Çeviri oyuna yazılıyor")
-        written = write_translations_unreal(info, translations, texts, target_lang_code=s["target"], log=self._log)
-        if written and info.has_iostore:
-            setup_unreal_mods_folder(info, log=self._log)
-            generate_ue4ss_translation_config(info, log=self._log)
-        return written
+        return write_translations_unreal(info, translations, texts, target_lang_code=s["target"], log=self._log)
 
     def _unreal_translate(self, unique: List[str], failed: set) -> Dict[str, str]:
         from engine_unreal import translate_texts_unreal
@@ -3465,7 +3458,7 @@ class CapriBridge:
         sohbet modeline düzelttirir. Düzeltmeler önbelleğe yazılır; oyuna uygulamak kullanıcının kararıdır."""
         def task():
             from engine_renpy import quality_edit_pairs
-            game = self._require_game()
+            self._require_game()
             path = self._cache_path(model)
             cache: Dict[str, str] = _read_json(path, {})
             found = self._review_sources(path, cache)
@@ -4319,7 +4312,7 @@ class CapriBridge:
         if not rect:
             return
         left, top, mon = self._to_logical(rect[0] + 1, rect[1] + 1)
-        rw, rh = self._logical(rect[2], mon), self._logical(rect[3], mon)
+        rh = self._logical(rect[3], mon)
         mx, my, mw, mh = mon["x"], mon["y"], mon["w"], mon["h"]
         if which == "pin" and self._settings.get("ocr_place") == "over":
             x, y = left, top
@@ -4806,7 +4799,7 @@ class CapriBridge:
             return True
         cuda = gpu_runtime.driver_cuda()
         size = gpu_runtime.estimate_mb(cuda)
-        kind = (f"NVIDIA ekran kartın için CUDA destekli PyTorch" if cuda else "NVIDIA ekran kartı bulunamadığı için CPU sürümü PyTorch")
+        kind = ("NVIDIA ekran kartın için CUDA destekli PyTorch" if cuda else "NVIDIA ekran kartı bulunamadığı için CPU sürümü PyTorch")
         if not self._ask("OPUS-MT ve NLLB için PyTorch kurulacak",
                          f"OPUS-MT ve NLLB için PyTorch ve Transformers gerekiyor. Capri, {kind} ile birlikte bunları "
                          f"resmi kaynaklardan (download.pytorch.org, pypi.org) indirip kuracak (~{_n(size)} MB, bir kez). "

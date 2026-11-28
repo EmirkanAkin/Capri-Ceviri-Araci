@@ -15,7 +15,7 @@ import app_modern
 import engine_godot as eg
 import godot_formats as gf
 import providers
-from test_app import fake_ollama, make_bridge, run_sync  # noqa: F401 (fixture)
+from test_app import make_bridge, run_sync
 
 DATA = Path(__file__).parent / "data"
 

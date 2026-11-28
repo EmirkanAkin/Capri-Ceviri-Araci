@@ -2,14 +2,13 @@
 Testler: şifreli RPG Maker arşivleri, Unreal PAK araç kurulumu, yerel GPU çalışma ortamı,
 paketlenmiş exe yolları ve Capri adına geçiş.
 """
-import io
 import json
 import zipfile
 
 import pytest
 
 import app_modern
-from test_app import fake_ollama, make_bridge, run_sync  # noqa: F401
+from test_app import make_bridge, run_sync
 from test_roadmap import _vxace_game
 
 

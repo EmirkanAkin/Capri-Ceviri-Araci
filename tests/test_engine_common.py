@@ -7,14 +7,11 @@ from pathlib import Path
 import pytest
 
 from engine_common import (
-    BackupManager,
     FontChecker,
     Glossary,
     ProgressTracker,
-    QAChecker,
     TranslationCache,
     english_residue_ratio,
-    load_glossary,
     mask_text,
     protected_content_valid,
     unmask_text,
@@ -163,59 +160,6 @@ class TestTranslationCache:
 
 # ── QA testleri ───────────────────────────────────────────────────────────────
 
-class TestQAChecker:
-    def test_protected_tokens_valid(self):
-        qa = QAChecker(SAMPLE_PATTERN)
-        assert qa.check_protected_tokens("{b}hello{/b}", "{b}merhaba{/b}")
-        assert not qa.check_protected_tokens("{b}hello{/b}", "merhaba{/b}")
-
-    def test_length_ratio(self):
-        qa = QAChecker()
-        assert qa.check_length_ratio("hello", "merhaba")
-        assert not qa.check_length_ratio("hello", "a" * 500)
-
-    def test_empty_check(self):
-        qa = QAChecker()
-        assert qa.check_empty("hello", "merhaba")
-        assert not qa.check_empty("hello", "")
-        assert qa.check_empty("", "")
-
-    def test_mask_artifacts(self):
-        qa = QAChecker()
-        assert qa.check_mask_artifacts("merhaba dünya")
-        assert not qa.check_mask_artifacts("XPH000X dünya")
-
-    def test_english_residue(self):
-        qa = QAChecker()
-        assert qa.check_english_residue("Merhaba dünya nasılsın")
-        assert not qa.check_english_residue(
-            "the you and your this that what with have not are was"
-        )
-
-    def test_duplicate_check(self):
-        qa = QAChecker()
-        assert qa.check_duplicate_translation("Hello", "Merhaba")
-        assert not qa.check_duplicate_translation("Hello world", "Hello world")
-        assert qa.check_duplicate_translation("123", "123")  # Sayı — sorun yok
-
-    def test_full_check(self):
-        qa = QAChecker(SAMPLE_PATTERN)
-        results = qa.full_check("{b}Hello{/b}", "{b}Merhaba{/b}")
-        assert all(results.values())
-
-    def test_batch_stats(self):
-        qa = QAChecker()
-        pairs = [
-            ("Hello", "Merhaba"),
-            ("World", ""),
-            ("Test", "Test"),
-        ]
-        stats = qa.run_batch(pairs)
-        assert stats["checked"] == 3
-        assert stats["empty_errors"] == 1
-        assert stats["duplicate_errors"] == 1
-
-
 # ── İlerleme Takibi testleri ──────────────────────────────────────────────────
 
 class TestProgressTracker:
@@ -261,40 +205,6 @@ class TestEnglishResidue:
 
 
 # ── Yedekleme testleri ────────────────────────────────────────────────────────
-
-class TestBackupManager:
-    def test_create_and_list(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "data"
-            source.mkdir()
-            (source / "test.txt").write_text("test content", encoding="utf-8")
-            backup_dir = Path(tmp) / "backups"
-            result = BackupManager.create_backup(source, backup_dir, "test_backup")
-            assert result is not None
-            assert result.exists()
-            backups = BackupManager.list_backups(backup_dir, "test_backup")
-            assert len(backups) == 1
-
-    def test_restore(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "data"
-            source.mkdir()
-            (source / "test.txt").write_text("original", encoding="utf-8")
-            backup_dir = Path(tmp) / "backups"
-            backup = BackupManager.create_backup(source, backup_dir, "test")
-            # Dosyayı değiştir
-            (source / "test.txt").write_text("modified", encoding="utf-8")
-            # Geri yükle
-            BackupManager.restore_backup(backup, Path(tmp))
-            assert (source / "test.txt").read_text(encoding="utf-8") == "original"
-
-    def test_nonexistent_source(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "nonexistent"
-            backup_dir = Path(tmp) / "backups"
-            result = BackupManager.create_backup(source, backup_dir, "test")
-            assert result is None
-
 
 # ── Font kontrol testleri ─────────────────────────────────────────────────────
 

@@ -4,7 +4,6 @@ import io
 import json
 from pathlib import Path
 
-import app_modern
 import engine_renpy
 from engine_common import protected_content_valid
 from engine_rpgmaker import (PROTECTED_RPGM, extract_texts_mv_mz, join_speaker, speaker_sources, split_speaker,
@@ -167,13 +166,13 @@ def test_cached_untranslated_chinese_lines_are_retried(tmp_path, monkeypatch):
     game = make_mz_game(tmp_path / "game")
     data = game / "data" / "CommonEvents.json"
     common = json.loads(data.read_text(encoding="utf-8"))
-    common[1]["list"].insert(1, {"code": 401, "indent": 0, "parameters": ["\pop<1> 哇!"]})
+    common[1]["list"].insert(1, {"code": 401, "indent": 0, "parameters": ["\\pop<1> 哇!"]})
     data.write_text(json.dumps(common), encoding="utf-8")
     bridge = make_bridge(tmp_path, monkeypatch, model="gemini")
     bridge._select_game(str(game))
     cache_path = bridge._cache_path()
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(json.dumps({"\pop<1> 哇!": "\pop<1> 哇!", "Accept": "Accept"}), encoding="utf-8")
+    cache_path.write_text(json.dumps({"\\pop<1> 哇!": "\\pop<1> 哇!", "Accept": "Accept"}), encoding="utf-8")
     sent = []
 
     def fake_gemini(missing, cache, cache_path, api_key, **kw):
@@ -185,5 +184,5 @@ def test_cached_untranslated_chinese_lines_are_retried(tmp_path, monkeypatch):
     monkeypatch.setattr(engine_renpy, "load_gemini_api_key", lambda: "k")
     run_sync(bridge, "analyze")
     run_sync(bridge, "translate")
-    assert "\pop<1> 哇!" in sent, "önbellekte çevrilmeden kalmış Çince satır yeniden denenir"
+    assert "\\pop<1> 哇!" in sent, "önbellekte çevrilmeden kalmış Çince satır yeniden denenir"
     assert "Accept" not in sent, "Latin harfli ve önbellekte kendisiyle kayıtlı satır (ör. ad) yeniden gönderilmez"

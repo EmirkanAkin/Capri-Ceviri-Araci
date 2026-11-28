@@ -17,7 +17,7 @@ import archives
 import engine_kag
 import kag_script as k
 import providers
-from test_app import fake_ollama, make_bridge, run_sync  # noqa: F401 (fixture)
+from test_app import make_bridge, run_sync
 
 SCENE = """;サンプル
 *start

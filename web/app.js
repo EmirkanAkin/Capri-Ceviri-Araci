@@ -1946,7 +1946,6 @@ const TOURS = {
     ['.nav[data-page="backups"]', "Geri dönmek istersen", "Yedekler sayfasından oyunu tek tıkla orijinal hâline döndürürsün. İyi çeviriler!"],
   ] },
 };
-const TOUR = TOURS.intro.steps;
 
 /* Turların maskotu: Capri (kullanıcının çizdiği çıkartmalar, web/mascot/*.webp). Her adımda anlatılana uyan bir poz,
    her tıklamada başka bir giriş efekti ve küçük bir kıvılcım patlaması; başının üstünde kısa bir söz balonu.

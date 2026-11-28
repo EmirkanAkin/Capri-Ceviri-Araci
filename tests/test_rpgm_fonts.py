@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 import rpgm_fonts
-from test_app import fake_ollama  # noqa: F401
 from backup_system import create_game_backup, list_game_backups, restore_game_backup
 
 WIN_FONTS = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"

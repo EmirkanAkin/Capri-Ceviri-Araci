@@ -112,6 +112,8 @@ python -m pytest -m "not slow"      # testler
 python build_exe.py --zip           # dist/Capri-win64.zip
 ```
 
+Klasörlerin ve modüllerin haritası: [docs/KOD_YAPISI.md](docs/KOD_YAPISI.md).
+
 Sürüm için `src/app_modern.py`'deki `APP_VERSION`'ı artır, [CHANGELOG.md](CHANGELOG.md)'ye bölüm ekle ve `v<sürüm>`
 etiketini gönder; GitHub Actions test eder, derler ve yayımlar.
 

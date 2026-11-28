@@ -9,7 +9,7 @@ import pytest
 import app_modern
 import engine_common
 import providers
-from test_app import _FakeOllama, fake_ollama, make_bridge, run_sync  # noqa: F401
+from test_app import _FakeOllama, make_bridge, run_sync
 
 
 # ── Ollama: çeviri modeli aileleri ───────────────────────────────────────────

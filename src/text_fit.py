@@ -20,7 +20,7 @@ import math
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, Optional
 
 # ── Görünür genişlik ("yarım genişlik karakter" birimi) ──────────────────────────
 _RPGM_WIDE_CODES = {"N": 8, "P": 8, "V": 4, "G": 2, "I": 3}          # ad, değişken, para birimi, simge

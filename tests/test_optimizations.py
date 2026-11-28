@@ -1,5 +1,5 @@
 """
-OPTIMIZATIONS.md'deki iyileştirmelerin doğruluk testleri: davranış eskisiyle aynı kalmalı, gereksiz iş yapılmamalı.
+docs/OPTIMIZASYON_DENETIMI.md'deki iyileştirmelerin doğruluk testleri: davranış eskisiyle aynı kalmalı, gereksiz iş yapılmamalı.
 """
 import builtins
 import json
@@ -19,7 +19,6 @@ import fileio
 import text_fit
 import wolf_formats as wf
 from test_app import make_bridge, make_rpgmaker_game, run_sync
-from test_wolf import make_common, make_map
 
 DATA = Path(__file__).parent / "data"
 

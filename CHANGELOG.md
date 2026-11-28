@@ -28,6 +28,14 @@
 - **Canlı ekran çevirisi pencereyi izler:** Sabit alan, altındaki oyun penceresi taşınınca onunla birlikte kayar;
   pencere küçültülmüşken bekler.
 
+### Düzeltmeler ve performans
+- **Ren'Py + OPUS-MT / NLLB:** Yalnızca yeni (CTranslate2) model kuruluysa Ren'Py oyunlarında yerel çeviri PyTorch
+  arıyor ve başlamıyordu; artık diğer motorlarla aynı model yolunu kullanıyor.
+- **Unreal:** Çeviri oyun klasörüne gereksiz bir `UE4SS-settings.ini` bırakıyordu ve bu dosya yedeğe girmiyordu;
+  artık yazılmıyor.
+- **Çeviri belleğinde benzer satır arama ≈3 kat hızlı:** 23 bin kayıtlık bellekte satır başına 51 → 17 ms; bulunan
+  sonuç eskisiyle aynı.
+
 ## [1.0.9] - 2026-11-23
 ### Yeni motorlar
 - **Godot 3 / 4:** Dışa aktarılmış oyunların çeviri tabloları (CSV'den üretilen OptimizedTranslation / PHashTranslation,
