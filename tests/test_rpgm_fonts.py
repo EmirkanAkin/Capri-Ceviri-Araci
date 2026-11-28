@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import fallback_font
 import rpgm_fonts
 from backup_system import create_game_backup, list_game_backups, restore_game_backup
 
@@ -72,9 +73,9 @@ def test_download_is_verified(tmp_path, monkeypatch):
         def read(self):
             return b"not a font"
 
-    monkeypatch.setattr(rpgm_fonts.urllib.request, "urlopen", lambda *a, **k: Resp())
+    monkeypatch.setattr(fallback_font.urllib.request, "urlopen", lambda *a, **k: Resp())
     with pytest.raises(RuntimeError, match="doğrulanamadı"):
-        rpgm_fonts._download_noto(tmp_path / "x.ttf")
+        fallback_font.download_noto(tmp_path / "x.ttf")
     assert not (tmp_path / "x.ttf").exists()
 
 
@@ -103,9 +104,9 @@ def test_mz_default_fallback_list_is_left_alone(tmp_path):
 
 
 def test_target_chars_cover_language():
-    assert set(rpgm_fonts.target_chars("tr")) == set("çğıİöşüÇĞÖŞÜ")
-    assert "\u0307" not in rpgm_fonts.target_chars("tr")
-    assert "ß" in rpgm_fonts.target_chars("de")
+    assert set(fallback_font.target_chars("tr")) == set("çğıİöşüÇĞÖŞÜ")
+    assert "\u0307" not in fallback_font.target_chars("tr")
+    assert "ß" in fallback_font.target_chars("de")
 
 
 def test_end_to_end_translation_adds_fallback_and_restore_removes_it(tmp_path, monkeypatch, fake_ollama):
@@ -118,7 +119,7 @@ def test_end_to_end_translation_adds_fallback_and_restore_removes_it(tmp_path, m
     shutil.copy(LACKS, fonts / "gamefont.ttf")
     css_before = '@font-face {\n    font-family: GameFont;\n    src: url("gamefont.ttf");\n}\n'
     (fonts / "gamefont.css").write_text(css_before, encoding="utf-8")
-    monkeypatch.setattr(rpgm_fonts, "_download_noto", _fake_download)
+    monkeypatch.setattr(rpgm_fonts, "download_noto", _fake_download)
     bridge = make_bridge(tmp_path, monkeypatch, model="ollama")
     cfg = providers.ProviderConfig(ollama_host=fake_ollama)
     monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: cfg)

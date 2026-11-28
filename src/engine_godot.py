@@ -32,12 +32,14 @@ from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import godot_formats as gf
 import godot_script as gscript
+from engine_common import FontChecker
 
 LogFn = Callable[[str], None]
 PATCH_NAME = "capri_tr.pck"
 SCRIPT_NAME = "capri_tr.gd"
 AUTOLOAD_KEY = "CapriTr"
 MESSAGES_PATH = "capri_tr/messages.json"
+FALLBACK_PATH = "capri_tr/fallback.ttf"   # Godot 3: oyunun fontunda olmayan harfler için yedek font
 TEXT_PROPS = {"text", "tooltip_text", "placeholder_text", "title", "dialog_text", "hint_tooltip", "ok_button_text",
               "cancel_button_text"}
 # %s %d %.2f, {isim}, BBCode [b] [color=…] [url=…], \n
@@ -424,6 +426,10 @@ const PATCH = "capri_tr.pck"
 const REPLACED = __REPLACED__
 const REMOVED = __REMOVED__
 const LOCALE = "__LOCALE__"
+const FALLBACK = "__FALLBACK__"
+const FONT_SLOTS = ["font", "normal_font", "bold_font", "italics_font", "bold_italics_font", "mono_font"]
+var _fallback = null
+var _fonts = {}
 
 func _init():
 	var base = OS.get_executable_path().get_base_dir()
@@ -449,6 +455,29 @@ func _init():
 			for key in data:
 				t.add_message(key, data[key])
 			TranslationServer.add_translation(t)
+
+# Godot 3'te yedek font yok: oyunun her DynamicFont'una, yalnızca eksik harflerde kullanılan bir yedek eklenir.
+func _ready():
+	if FALLBACK == "" or not File.new().file_exists(FALLBACK):
+		return
+	_fallback = DynamicFontData.new()
+	_fallback.font_path = FALLBACK
+	get_tree().connect("node_added", self, "_add_fallback")
+	_scan(get_tree().root)
+
+func _scan(node):
+	_add_fallback(node)
+	for child in node.get_children():
+		_scan(child)
+
+func _add_fallback(node):
+	if not node is Control:
+		return
+	for slot in FONT_SLOTS:
+		var font = node.get_font(slot)
+		if font is DynamicFont and not _fonts.has(font):
+			_fonts[font] = true
+			font.add_fallback(_fallback)
 '''
 
 
@@ -484,18 +513,30 @@ def merge_override(text: str, value: str) -> str:
 
 
 def write_translations(info: GodotGameInfo, translations: Dict[str, str], log: LogFn = print,
-                       units: Optional[List[GodotUnit]] = None) -> int:
+                       units: Optional[List[GodotUnit]] = None, font_chars: str = "",
+                       fallback_font: Optional[Callable[[], bytes]] = None) -> int:
     """Yamayı yazar; çevrilen birim sayısı. Oyunun dosyaları değişmez. units: analizde çıkarılmış birimler (verilirse
-    sahneler yeniden okunmaz)."""
+    sahneler yeniden okunmaz). Godot 3'te oyunun fontlarında font_chars'tan biri yoksa fallback_font() (TTF içeriği)
+    yamaya yedek font olarak eklenir."""
     if info.encrypted:
         raise ValueError("Godot paketi şifreli.")
     load_details(info)
     units = units if units is not None else extract_texts(info, log)
     with info.pck.opened():
-        return _write(info, translations, log, units)
+        return _write(info, translations, log, units, font_chars, fallback_font)
 
 
-def _write(info: GodotGameInfo, translations: Dict[str, str], log: LogFn, units: List[GodotUnit]) -> int:
+def fonts_missing(info: GodotGameInfo, chars: str) -> List[str]:
+    """Paketteki fontların (.ttf / .otf) en az birinde olmayan harfler."""
+    missing: set = set()
+    for name in info.pck.entries:
+        if name.lower().endswith((".ttf", ".otf")):
+            missing.update(FontChecker.missing_in_bytes(info.pck.read(name), chars))
+    return sorted(missing)
+
+
+def _write(info: GodotGameInfo, translations: Dict[str, str], log: LogFn, units: List[GodotUnit],
+           font_chars: str = "", fallback_font: Optional[Callable[[], bytes]] = None) -> int:
     files: Dict[str, bytes] = {}
     messages: Dict[str, str] = {}
     replaced, removed = [], []
@@ -532,9 +573,19 @@ def _write(info: GodotGameInfo, translations: Dict[str, str], log: LogFn, units:
     if not written:
         return 0
     files[MESSAGES_PATH] = json.dumps(messages, ensure_ascii=False, indent=0).encode("utf-8")
+    fallback = ""
+    if info.major == 3 and font_chars and fallback_font:
+        missing = fonts_missing(info, font_chars)
+        if missing:
+            try:
+                files[FALLBACK_PATH] = fallback_font()
+                fallback = "res://" + FALLBACK_PATH
+                log(f"Oyunun fontunda olmayan harfler ({''.join(missing)}) için yedek font yamaya eklendi (Noto Sans).")
+            except Exception as error:   # noqa: BLE001 — çeviri yine yazılır; font yalnızca görünüm
+                log(f"⚠ Yedek font eklenemedi ({error}); eksik harfler oyunda boş görünebilir.")
     gf.write_pck(info.root / PATCH_NAME, files, info.pck.engine, version=1 if info.major == 3 else 2)
     script = (SCRIPT_3 if info.major == 3 else SCRIPT_4).replace("__REPLACED__", _gd_list(replaced)) \
-        .replace("__REMOVED__", _gd_list(removed)).replace("__LOCALE__", info.source_locale.replace('"', ""))
+        .replace("__REMOVED__", _gd_list(removed)).replace("__LOCALE__", info.source_locale.replace('"', "")).replace("__FALLBACK__", fallback)
     (info.root / SCRIPT_NAME).write_text(script, encoding="utf-8", newline="\n")
     override = info.root / "override.cfg"
     current = override.read_text(encoding="utf-8", errors="replace") if override.is_file() else ""

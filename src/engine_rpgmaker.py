@@ -8,7 +8,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from fileio import atomic_write
 
 # engine_common modülünden gerekli içe aktarımlar
@@ -222,6 +222,10 @@ def _command_texts(json_file: Path, commands: Any, base: str) -> List[ExtractedT
             for c_idx, choice in enumerate(params[0]):
                 if isinstance(choice, str) and choice.strip():
                     found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[0][{c_idx}]", choice, "choice"))
+        elif code == 356 and params and isinstance(params[0], str):
+            parts = mv_command_text(params[0])
+            if parts:
+                found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[0]", parts[1], "plugin"))
         elif code == 357 and len(params) > 3 and isinstance(params[3], dict):
             # MZ eklenti komutu: argümanlar eklenti parametreleriyle aynı kurallarla (yalnızca metin olanlar)
             for arg, value in params[3].items():
@@ -336,6 +340,45 @@ _PLUGIN_NON_TEXT = re.compile(
 _PLUGIN_CODE = re.compile(r"=>|\bfunction\b|\bthis\.|\$game|\$data|\beval\b|\breturn\b|[;{}]|\(\s*\)|\bnew\s+\w")
 _PLUGIN_FILE = re.compile(r"^[\w\-./\\]+\.\w{2,4}$")
 _PLUGIN_IDENT = re.compile(r"^[a-z_$][\w$]*$|^[A-Z_][A-Z0-9_]+$|^\w+_\w+$")
+
+
+# MV eklenti komutu (356) tek satırdır: "KOMUT arg1 arg2 …". Hangi parçanın metin olduğu eklentiye göre değiştiği için
+# yalnızca metni bilinen komutlar çevrilir. Değer: komuttan sonraki her şey metin mi, yoksa sondaki sayı (yazı boyutu)
+# ayrı mı. Eklentiler argümanları boşluklarla bölüp yeniden birleştirdiği için metindeki boşluklar sorun olmaz.
+MV_TEXT_COMMANDS = {
+    "GabText": False,       # YEP_GabWindow: GabText <metin>
+    "D_TEXT": True,         # DTextPicture: D_TEXT <metin> [yazı boyutu]
+}
+_TRAILING_NUMBER = re.compile(r"\s+-?\d+(?:\.\d+)?$")
+
+
+def mv_command_text(command: str) -> Optional[Tuple[str, str, str]]:
+    """(önek, metin, sonek) ya da None. önek + metin + sonek == command."""
+    head, sep, rest = command.partition(" ")
+    if head not in MV_TEXT_COMMANDS or not rest.strip():
+        return None
+    suffix = ""
+    if MV_TEXT_COMMANDS[head]:
+        m = _TRAILING_NUMBER.search(rest)
+        if m and m.start() > 0:
+            rest, suffix = rest[:m.start()], m.group(0)
+    text = rest.strip()
+    if not re.search(r"[^\W\d_]", text) or _PLUGIN_FILE.match(text):
+        return None
+    lead = rest[:len(rest) - len(rest.lstrip())]
+    trail = rest[len(rest.rstrip()):]
+    return head + sep + lead, text, trail + suffix
+
+
+def mv_command_with(command: str, translation: str) -> Optional[str]:
+    """Komutu çeviriyle yeniden kurar; komutu bozacak çeviride (satır sonu, boyut sanılacak sondaki sayı) None."""
+    parts = mv_command_text(command)
+    if not parts or not translation.strip() or any(c in translation for c in "\r\n"):
+        return None
+    prefix, _text, suffix = parts
+    if MV_TEXT_COMMANDS[prefix.split(" ")[0]] and not suffix and _TRAILING_NUMBER.search(translation):
+        return None
+    return prefix + translation.strip() + suffix
 
 
 def plugins_file(data_dir: Path) -> Path:
@@ -651,6 +694,15 @@ def write_translations_mv_mz(
                                 params[3] = args
                                 modified = True
                                 changed_count += hits
+                            continue
+                        if code == 356 and params and isinstance(params[0], str):
+                            parts = mv_command_text(params[0])
+                            new = translations.get(parts[1]) if parts else None
+                            rebuilt = mv_command_with(params[0], new) if new and new != parts[1] else None
+                            if rebuilt:
+                                params[0] = rebuilt
+                                modified = True
+                                changed_count += 1
                             continue
                         if code in DIALOG_CODES:
                             for pi in DIALOG_CODES[code]:

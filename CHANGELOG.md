@@ -1,5 +1,18 @@
 # Capri — Değişim Günlüğü
 
+## [Yayımlanmadı]
+### Oyun motorları
+- **RPG Maker MV eklenti komutları:** Metni bilinen komutlardaki yazılar (GabText baloncukları, D_TEXT ile resme
+  yazılan metinler) artık çevriliyor; yazı boyutu ve dosya adları aynen kalıyor, komutu bozacak çeviri yazılmıyor.
+  Diğer eklenti komutlarına dokunulmuyor.
+- **Godot 3: eksik harfler için yedek font.** Oyunun fontunda ğ, ş, ı gibi harfler yoksa çeviri yamasına açık
+  lisanslı Noto Sans ekleniyor ve yalnızca eksik harflerde kullanılıyor; oyunun kendi fontu aynen kalıyor. Godot 4
+  bunu zaten kendisi yapıyor.
+
+### Maskot
+- **Göz kırpma ve konuşma:** `web/mascot/` klasörüne bir pozun gözü kapalı (`<poz>_blink.webp`) ve ağzı açık
+  (`<poz>_talk.webp`) hâlleri konunca Capri o pozda ara ara göz kırpıyor, söz balonu açılınca konuşuyor.
+
 ## [1.0.10] - 2026-11-29
 ### Çeviri kalitesi
 - **Ünlemler artık modele gitmiyor:** Yalnızca ünlem ya da ses yansımasından oluşan satırlar ("Oh...", "Uh?", "Hmm",

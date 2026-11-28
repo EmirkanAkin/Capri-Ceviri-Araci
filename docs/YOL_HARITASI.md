@@ -37,13 +37,15 @@
   kaynak) başvurusu kabul edilirse iş akışı `signpath/github-action-submit-signing-request` adımına geçirilmeli.
 
 ## Fikirler
-- **RPG Maker MV eklenti komutları (356):** boşlukla ayrılmış komut satırları; hangi parçanın metin olduğu eklentiye
-  göre değiştiği için şimdilik çevrilmiyor (MZ'nin 357 komutu çevriliyor).
-- **Ekran çevirisi kıyas seti:** resmi fragmanlardan alınmış gerçek karelerle genişletmek.
-- **Maskotun göz kırpma ve konuşma kareleri:** pozların gözü kapalı / ağzı açık hâlleriyle canlandırma (çizimler
-  gerekiyor).
-- **Godot 3 font yardımı:** Godot 4 eksik harfleri sistem fontlarından çizer; Godot 3'te yedek font yok. Yama paketine
-  yedek font eklemek gerçek bir Godot 3 oyunuyla denenmeli.
+- **RPG Maker MV eklenti komutları (356):** metni bilinen komutlar (GabText, D_TEXT) çevriliyor. Başka bir eklentinin
+  komutu bir oyunda görülürse `engine_rpgmaker.MV_TEXT_COMMANDS` tablosuna eklenir (komutun metin kısmı biliniyorsa).
+- **Ekran çevirisi kıyas seti:** resmi fragmanlardan alınmış gerçek karelerle genişletmek. Kareler telifli olduğu için
+  depoya konamaz; yalnızca yerelde ölçüm için kullanılabilir.
+- **Maskot kareleri:** göz kırpma ve konuşma kodu hazır; `selam`, `bak`, `nasil`, `cevirelim`, `dikkat`, `basardik`
+  pozlarının `_blink` ve `_talk` çizimleri `web/mascot/`'a konunca çalışır.
+- **Godot 3 yedek fontu gerçek motorda:** yama, oyunun fontunda olmayan harfler için Noto Sans'ı her DynamicFont'a yedek
+  olarak bağlıyor (testlerde doğrulandı). Gerçek Godot 3.6 motorunda, Türkçe harfi olmayan bir fontla oyun içinde
+  görülmeli.
 - **Hy-MT2 1.8B (1,25 / 2 bit):** Tencent'in küçük sürümleri llama.cpp'de henüz birleşmemiş, yalnızca ARM işlemcilere
   yönelik çekirdeklere (STQ, PR #22836 ve #19357) dayanıyor; Windows'ta ve ekran kartında açılmıyor. Birleşip x86 /
   Vulkan desteği gelince kitaplığa eklenecek (en küçük iyi model olur).

@@ -115,6 +115,13 @@ NOTO_FONTS = {"ja": NOTO.format("JP"), "zh-CN": NOTO.format("SC"), "zh-TW": NOTO
 FONT_MAGIC = (b"OTTO", b"\x00\x01\x00\x00", b"true", b"ttcf")
 
 
+def mascot_frames() -> List[str]:
+    """Maskotun ek kareleri (web/mascot/<poz>_blink.webp, <poz>_talk.webp): arayüz yalnızca bunları ister."""
+    folder = WEB_DIR / "mascot"
+    return sorted(p.stem for p in folder.glob("*.webp")
+                  if p.stem.endswith(("_blink", "_talk")) and (folder / f"{p.stem.rsplit('_', 1)[0]}.webp").is_file())
+
+
 def _file_head(path: Path, size: int = 4) -> bytes:
     try:
         with open(path, "rb") as handle:
@@ -1302,6 +1309,7 @@ class CapriBridge:
             "provider_catalog": self._provider_catalog(),
             "models": {k: prov.get_offline_model_status(k) for k in ("opus", "nllb")},
             "whats_new": WHATS_NEW,
+            "mascot_frames": mascot_frames(),
             "ui": self._ui_payload(),
             "scan": self._scan_payload(),
             "model_labels": MODEL_LABELS,
@@ -2891,24 +2899,26 @@ class CapriBridge:
 
     def _rpgm_font_status(self, info: Any) -> Optional[Dict[str, Any]]:
         """MV / MZ oyununun fontunda hedef dilin harfleri var mı (Noto Sans'ın kapsadığı dillerde)."""
+        import fallback_font
         import rpgm_fonts
         target = self._settings["target"]
-        if info.engine_type not in ("mv", "mz") or target not in rpgm_fonts.SUPPORTED_TARGETS:
+        if info.engine_type not in ("mv", "mz") or target not in fallback_font.SUPPORTED_TARGETS:
             return None
         try:
-            return rpgm_fonts.status(info, rpgm_fonts.target_chars(target))
+            return rpgm_fonts.status(info, fallback_font.target_chars(target))
         except Exception:   # noqa: BLE001 — font denetimi analizi engellemesin
             traceback.print_exc()
             return None
 
     def _rpgm_font_fix(self, info: Any) -> None:
         """Fontta olmayan harfler için yedek font; indirilemezse çeviri yine de yazılmış olur (uyarı verilir)."""
+        import fallback_font
         import rpgm_fonts
         font = self._rpgm_font_status(info)
         if not (font and font["missing"] and not font["fixed"]):
             return
         try:
-            rpgm_fonts.apply_fix(info, self._log, chars=rpgm_fonts.target_chars(self._settings["target"]))
+            rpgm_fonts.apply_fix(info, self._log, chars=fallback_font.target_chars(self._settings["target"]))
         except Exception as error:   # noqa: BLE001 — çeviri yazıldı; font yalnızca görünüm
             self._log(f"⚠ Yedek font eklenemedi ({error}); eksik harfler oyunda boş görünebilir.")
 
@@ -3040,12 +3050,23 @@ class CapriBridge:
             pattern=engine_godot.PROTECTED_GODOT, instruction=engine_godot.GODOT_EXTRA_INSTRUCTION,
             game_engine="video game", default_lang=info.source_locale.split("_")[0] or "en",
             write_label="Çeviri yaması yazılıyor",
-            write=lambda translations: engine_godot.write_translations(info, translations, self._log, units=texts))
+            write=lambda translations: engine_godot.write_translations(info, translations, self._log, units=texts,
+                                                                       **self._godot_font_args()))
 
     def _apply_godot(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
         import engine_godot
         self._restore_originals(game)
-        return engine_godot.write_translations(engine_godot.detect_godot(game["root"]), cache, self._log)
+        return engine_godot.write_translations(engine_godot.detect_godot(game["root"]), cache, self._log,
+                                               **self._godot_font_args())
+
+    def _godot_font_args(self) -> Dict[str, Any]:
+        """Godot 3 yaması için yedek font: hedef dilin harfleri ve Noto Sans'ı (bir kez indirilir) veren işlev."""
+        import fallback_font
+        target = self._settings["target"]
+        if target not in fallback_font.SUPPORTED_TARGETS:
+            return {}
+        return {"font_chars": fallback_font.target_chars(target),
+                "fallback_font": lambda: fallback_font.noto_bytes(DATA_DIR / "fonts")}
 
     # WOLF RPG
     WOLF_ARCHIVE_NOTE = ("Oyunun verileri WOLF Pro ile oyuna özel anahtarla şifrelenmiş; Capri bu arşivi açamıyor. "

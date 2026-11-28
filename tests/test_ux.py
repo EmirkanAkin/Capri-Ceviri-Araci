@@ -1168,3 +1168,12 @@ def test_whats_new_is_written_for_this_or_the_next_version():
     as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
     assert build.whats_new_version() == app_modern.WHATS_NEW_VERSION
     assert as_tuple(app_modern.WHATS_NEW_VERSION) >= as_tuple(app_modern.APP_VERSION)
+
+
+def test_mascot_frames_lists_only_extra_frames_of_existing_poses(tmp_path, monkeypatch):
+    folder = tmp_path / "mascot"
+    folder.mkdir()
+    for name in ("selam", "selam_blink", "selam_talk", "bak", "yok_talk", "notes"):
+        (folder / f"{name}.webp").write_bytes(b"RIFF")
+    monkeypatch.setattr(app_modern, "WEB_DIR", tmp_path)
+    assert app_modern.mascot_frames() == ["selam_blink", "selam_talk"]

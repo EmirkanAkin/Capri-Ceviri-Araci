@@ -48,6 +48,7 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF) |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma denetimi |
+| `fallback_font.py` | Eksik harfler için yedek font (Noto Sans): sabit sürümden doğrulamalı indirme |
 | `ocr.py` | Ekran çevirisi (OCR), pencere takibi |
 | `subtitles.py` | Altyazı dosyaları (.srt, .vtt, .ass) |
 

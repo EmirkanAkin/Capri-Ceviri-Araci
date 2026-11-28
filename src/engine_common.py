@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import bisect
 import collections
+import contextlib
 import difflib
 import hashlib
 import io
@@ -503,8 +504,23 @@ class FontChecker:
     @staticmethod
     def _read_cmap(font_path: Path) -> set[int]:
         """TTF/OTF dosyasından cmap tablosunu oku ve desteklenen kod noktalarını döndür."""
+        with Path(font_path).open("rb") as f:
+            return FontChecker.cmap_of(f)
+
+    @staticmethod
+    def missing_in_bytes(data: bytes, chars: Any) -> list[str]:
+        """Bellekteki bir TTF/OTF'de (ör. oyun paketinin içindeki) olmayan harfler; okunamazsa hepsi."""
+        try:
+            have = FontChecker.cmap_of(io.BytesIO(data))
+        except Exception:   # noqa: BLE001 — bozuk ya da desteklenmeyen font: eksik say
+            have = set()
+        return sorted(c for c in set(chars) if ord(c) not in have)
+
+    @staticmethod
+    def cmap_of(stream: Any) -> set[int]:
+        """Açık, seek edilebilir ikili bir font akışının cmap tablosundaki kod noktaları."""
         codepoints: set[int] = set()
-        with font_path.open("rb") as f:
+        with contextlib.nullcontext(stream) as f:
             # Offset Table
             data = f.read(12)
             if len(data) < 12:

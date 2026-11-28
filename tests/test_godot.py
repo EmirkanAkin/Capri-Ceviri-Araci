@@ -130,6 +130,60 @@ def test_detect_extract_and_write_patch(tmp_path, fixture, script_mark):
     assert eg.detect_godot(root).pck_path.name == "Demo.pck", "yama paketi oyun paketi sanılmaz"
 
 
+WIN_FONTS = Path(r"C:\Windows\Fonts")
+
+
+def _game_with_font(tmp_path, fixture, font):
+    """Deneme paketine bir font ekler (oyunun kendi fontu gibi)."""
+    root = tmp_path / "Demo"
+    root.mkdir(parents=True)
+    demo = gf.read_pck(DATA / fixture)
+    with demo.opened():
+        files = {name: demo.read(name) for name in demo.entries}
+    files["fonts/game.ttf"] = font.read_bytes()
+    gf.write_pck(root / "Demo.pck", files, demo.engine, version=demo.version)
+    (root / "Demo.exe").write_bytes(b"MZ" + bytes(100))
+    return root
+
+
+@pytest.mark.skipif(not (WIN_FONTS / "marlett.ttf").is_file(), reason="Windows fontları yok")
+@pytest.mark.parametrize("font, expected", [("marlett.ttf", True), ("arial.ttf", False)])
+def test_godot3_patch_carries_fallback_font_only_when_game_font_lacks_letters(tmp_path, font, expected):
+    root = _game_with_font(tmp_path, "godot3_demo.pck", WIN_FONTS / font)
+    info = eg.detect_godot(root)
+    calls = []
+    eg.write_translations(info, {"Options": "Seçenekler"}, log=lambda m: None, font_chars="ğşıİ",
+                          fallback_font=lambda: calls.append(1) or b"TTF")
+    patch = gf.read_pck(root / eg.PATCH_NAME)
+    script = (root / eg.SCRIPT_NAME).read_text(encoding="utf-8")
+    assert (eg.FALLBACK_PATH in patch.entries) is expected and bool(calls) is expected
+    assert (f'FALLBACK = "res://{eg.FALLBACK_PATH}"' in script) is expected
+    assert "font.add_fallback(_fallback)" in script and "	" in script, "Godot 3 betiği sekmeyle girintili"
+    if expected:
+        assert patch.read(eg.FALLBACK_PATH) == b"TTF"
+    else:
+        assert 'FALLBACK = ""' in script
+
+
+def test_godot4_and_failed_download_skip_fallback(tmp_path):
+    marlett = WIN_FONTS / "marlett.ttf"
+    if not marlett.is_file():
+        pytest.skip("Windows fontları yok")
+    root = _game_with_font(tmp_path / "g4", "godot4_demo.pck", marlett)
+    eg.write_translations(eg.detect_godot(root), {"Options": "Seçenekler"}, log=lambda m: None, font_chars="ğ",
+                          fallback_font=lambda: b"TTF")
+    assert eg.FALLBACK_PATH not in gf.read_pck(root / eg.PATCH_NAME).entries, "Godot 4 eksik harfleri kendisi çizer"
+
+    root = _game_with_font(tmp_path / "g3", "godot3_demo.pck", marlett)
+    logs = []
+
+    def offline():
+        raise OSError("bağlantı yok")
+    assert eg.write_translations(eg.detect_godot(root), {"Options": "Seçenekler"}, log=logs.append, font_chars="ğ",
+                                 fallback_font=offline) == 1, "font inmese de çeviri yazılır"
+    assert any("Yedek font eklenemedi" in m for m in logs)
+
+
 def test_bridge_translates_and_restore_removes_patch(tmp_path, monkeypatch, fake_ollama):
     root = _game(tmp_path, "godot4_demo.pck")
     (root / "override.cfg").write_text("[display]\nwindow/size/width=800\n", encoding="utf-8")

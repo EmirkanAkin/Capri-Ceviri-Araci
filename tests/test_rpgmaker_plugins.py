@@ -111,6 +111,28 @@ def test_mz_plugin_command_arguments(tmp_path):
     assert params[:3] == ["PopupPlugin", "show", "Show popup"]
 
 
+def test_mv_plugin_commands_translate_only_known_text_commands(tmp_path):
+    """MV eklenti komutu (356): metni bilinen komutlarda (GabText, D_TEXT) yalnızca metin çevrilir; yazı boyutu,
+    resim adları ve bilinmeyen komutlar aynen kalır; komutu bozacak çeviri yazılmaz."""
+    data = tmp_path / "data"
+    data.mkdir()
+    commands = ["GabText Watch out, \\C[2]Hero\\C[0]!", "D_TEXT Day 2 28", "D_TEXT Night falls", "D_TEXT 28",
+                "D_TEXT img/title.png 20", "QuestAdd 5", "ShowInfo Hello there", "GabText Line one"]
+    cmds = [{"code": 356, "indent": 0, "parameters": [c]} for c in commands] + [{"code": 0, "parameters": []}]
+    (data / "CommonEvents.json").write_text(json.dumps([None, {"id": 1, "list": cmds}]), encoding="utf-8")
+    found = sorted(t.original for t in rm.extract_texts_mv_mz(data, lambda _m: None) if t.context == "plugin")
+    assert found == sorted(["Watch out, \\C[2]Hero\\C[0]!", "Day 2", "Night falls", "Line one"])
+    count = rm.write_translations_mv_mz(data, {
+        "Watch out, \\C[2]Hero\\C[0]!": "Dikkat et, \\C[2]Kahraman\\C[0]!", "Day 2": "Gün 2",
+        "Night falls": "Gece çöküyor 2",        # boyut sanılacak sondaki sayı: yazılmaz
+        "Line one": "Birinci\nsatır",           # satır sonu komutu böler: yazılmaz
+        "Hello there": "Merhaba", "28": "99"}, lambda _m: None)
+    saved = [c["parameters"][0] for c in json.loads((data / "CommonEvents.json").read_text(encoding="utf-8"))[1]["list"][:-1]]
+    assert count == 2
+    assert saved == ["GabText Dikkat et, \\C[2]Kahraman\\C[0]!", "D_TEXT Gün 2 28", "D_TEXT Night falls", "D_TEXT 28",
+                     "D_TEXT img/title.png 20", "QuestAdd 5", "ShowInfo Hello there", "GabText Line one"]
+
+
 def test_random_plugin_files_roundtrip_safely(tmp_path):
     """Rastgele eklenti yapıları: çeviri yoksa dosya bayt bayt aynı; çeviri varsa yalnızca çıkarılan metinler değişir."""
     import random
