@@ -46,7 +46,7 @@ import translation_plan
 import cloud_providers
 from user_errors import describe_error
 
-APP_VERSION = "1.0.10"
+APP_VERSION = "1.1.0"
 from paths import APP_DIR, FROZEN, GLOSSARY_DIR, ICON_FILE, RES_DIR, WEB_DIR, seed_user_files
 SOUNDS_DIR = RES_DIR / "assets"
 import gpu_runtime
@@ -98,17 +98,18 @@ DEFAULT_SETTINGS = {
 }
 # Güncelleme penceresinde ve GitHub sürüm notunda gösterilir; ayrıntılar CHANGELOG.md'de. Her sürümde yenilenmeli:
 # WHATS_NEW_VERSION, APP_VERSION'la aynı değilse sürüm derlemesi durur (build_exe.py --check-tag).
-WHATS_NEW_VERSION = "1.0.10"
+WHATS_NEW_VERSION = "1.1.0"
 WHATS_NEW = [
-    "Ünlemler (Hmm, Oh..., Uh?) artık doğru ve tutarlı çevriliyor",
-    "Unity: oyunun fontunda olmayan harfler tek tıkla ekleniyor",
-    "RPG Maker MV / MZ: eksik harfler için yedek font",
-    "OPUS-MT ve NLLB, NVIDIA ekran kartında çok daha hızlı",
-    "Editör: bir satırı birden fazla modelle karşılaştır",
-    "Canlı ekran çevirisi, oyun penceresi taşınınca onunla birlikte kayıyor",
-    "Ren'Py: yeni OPUS-MT / NLLB modelleriyle yerel çeviri düzeltildi",
-    "Unreal: oyun klasörüne gereksiz dosya bırakılmıyor",
-    "Çeviri belleğinde benzer satır arama yaklaşık 3 kat hızlı",
+    "Yeni arayüz: tek sol menü, sade Stüdyo ve yenilenen sayfalar",
+    "Açık tema, yazı boyutu ve klavyeyle tam kullanım",
+    "Önce 300 satır dene: oyunda bak, beğenirsen kaldığı yerden devam et",
+    "Karma motor: kısa menü satırları yerel modelle, diyaloglar yapay zekâyla",
+    "Yapay zekâ her motorda önceki satırları görerek çeviriyor",
+    "Editör: Tutarsız sekmesi, bul ve değiştir, TMX alışverişi",
+    "Capri'siz yama: arkadaşın tek zip'le uygular, tek tıkla geri alır",
+    "Font önizlemesi: harflerin oyunun fontunda nasıl görüneceğini gör",
+    "Ekran çevirisi: oyun penceresini seç, altyazının yerini kendisi bulsun",
+    "RPG Maker MV eklenti komutları ve Godot 3 için yedek font",
 ]
 UI_PORT = 42001
 QUEUE_ASK_TIMEOUT = 60      # toplu çeviride onay sorusu en çok bu kadar bekler

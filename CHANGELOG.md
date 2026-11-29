@@ -1,6 +1,6 @@
 # Capri — Değişim Günlüğü
 
-## [Yayımlanmadı]
+## [1.1.0] - 2026-11-30
 ### Yeni arayüz
 - **Sade düzen:** Üst çubuk kalktı; her şey gruplanmış tek bir sol menüde (Çeviri, Araçlar, Motorlar). Dil,
   güncelleme ve bildirimler başlık çubuğunda; seçili motor ve durumu menünün altında tek satır.
