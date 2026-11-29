@@ -49,6 +49,8 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma denetimi |
 | `editor_tools.py` | Editör araçları: bul ve değiştir (etiketlere dokunmaz), tutarlılık grupları, TMX alışverişi |
+| `standalone_patch.py` | Capri'siz yama: değişen/eklenen dosyalar + uygulama ve geri alma betikleri (zip) |
+| `font_preview.py` | Font önizlemesi: hedef dilin örnek satırı oyunun fontuyla (ve yedek fontla) |
 | `fallback_font.py` | Eksik harfler için yedek font (Noto Sans): sabit sürümden doğrulamalı indirme |
 | `ocr.py` | Ekran çevirisi (OCR), pencere takibi |
 | `subtitles.py` | Altyazı dosyaları (.srt, .vtt, .ass) |

@@ -493,7 +493,21 @@ function renderAnalysis() {
     x.action ? `<button class="btn sm" data-action="${esc(x.action)}" ${S.busy ? "disabled" : ""}>${esc(x.action_label || "")}</button>` : ""}</div>`).join("");
   const tech = (a.notes || []).length ? `<details class="an-tech"><summary>Teknik ayrıntılar</summary>
     <ul class="notes">${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : "";
-  setHtml(box, `<div class="an-grid">${tiles}</div>${advice ? `<div class="an-list"><div class="an-list-title">Çeviriden önce bil</div>${advice}</div>` : ""}${tech}`);
+  const fontBox = a.font_file ? `<div class="an-font" id="fontPreview"><span class="spinner"></span></div>` : "";
+  setHtml(box, `<div class="an-grid">${tiles}</div>${fontBox}${advice ? `<div class="an-list"><div class="an-list-title">Çeviriden önce bil</div>${advice}</div>` : ""}${tech}`);
+  if (a.font_file) renderFontPreview(a.font_file);
+}
+
+/* Font önizlemesi: oyunun fontuyla örnek satır; yedek font indirilmişse eksik harfleri yedekten alan ikinci satır */
+async function renderFontPreview(path) {
+  S.fontPrev = S.fontPrev || {};
+  const key = `${path}|${S.settings.target}`;
+  const fp = S.fontPrev[key] || (S.fontPrev[key] = await call("font_preview", path));
+  const box = $("#fontPreview");
+  if (!box) return;
+  if (!fp || !fp.image) { box.remove(); return; }
+  setHtml(box, `<div class="an-font-row"><span class="an-label">${icon("type")}Oyunun fontuyla · ${esc(fp.name)}</span><img src="${fp.image}" alt="${esc(fp.text)}"></div>
+    ${fp.fallback ? `<div class="an-font-row"><span class="an-label">${icon("check")}Yedek fontla (çeviriden sonra)</span><img src="${fp.fallback}" alt="${esc(fp.text)}"></div>` : ""}`);
 }
 
 /* ── Kütüphane ─────────────────────────────────────────────────────── */
@@ -1613,6 +1627,7 @@ document.addEventListener("click", async (ev) => {
     case "import-patch": if (await call("import_patch")) loadEditor(true); break;
     case "export-csv": call("editor_export_csv", (S.editor && S.editor.model) || ""); break;
     case "import-csv": if (await call("editor_import_csv", (S.editor && S.editor.model) || "")) loadEditor(true); break;
+    case "export-standalone": call("export_standalone_patch"); break;
     case "export-tmx": call("editor_export_tmx", (S.editor && S.editor.model) || ""); break;
     case "import-tmx": if (await call("editor_import_tmx", (S.editor && S.editor.model) || "")) loadEditor(true); break;
     case "json-file": case "json-folder": {

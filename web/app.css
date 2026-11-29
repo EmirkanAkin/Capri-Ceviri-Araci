@@ -843,3 +843,8 @@ label.set-row { cursor: pointer; }
 .inc-row .cell-src { padding: 0; border: 0; }
 .inc-act { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .inc-act .input { flex: 1 1 240px; margin-top: 0; height: 36px; }
+
+/* Analiz: font önizlemesi */
+.an-font { margin-top: 18px; padding: 16px 20px; border-radius: 16px; background: var(--panel); border: 1px solid #222326; display: grid; gap: 12px; }
+.an-font-row { display: grid; gap: 6px; min-width: 0; }
+.an-font-row img { max-width: 100%; height: auto; align-self: start; justify-self: start; }

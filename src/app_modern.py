@@ -867,6 +867,7 @@ class CapriBridge:
         self._ui_dict: Dict[str, str] = {}      # arayüz dili sözlüğü (Windows bildirimleri de çevrilir)
         self._speeds = SpeedStore(DATA_DIR / "speeds_v2.json")   # v2: Gemini hızlandı, eski ölçümler geçersiz
         self._editor_cache: Optional[Tuple[Tuple[str, int], Dict[str, str], Dict[str, bool]]] = None
+        self._font_prev: Optional[Tuple[Tuple[str, int, str], Dict[str, Any]]] = None   # son font önizlemesi
         self._incons: Optional[Tuple[Tuple[str, Optional[int]], List[Dict[str, Any]]]] = None   # tutarsız gruplar
         self._editor_fold: Optional[Tuple[Dict[str, str], Dict[str, Tuple[str, str]]]] = None
         self._review_ctx: Optional[Tuple[Tuple[Any, ...], Any]] = None   # editör: incelenmeli satır bağlamı
@@ -1889,6 +1890,33 @@ class CapriBridge:
             if self._game is game:
                 self._ui.emit("estimate", game["analysis"]["estimate"])
 
+    def font_preview(self, path: str) -> Optional[Dict[str, Any]]:
+        """Hedef dilin örnek satırı oyunun fontuyla (ve Noto Sans indirilmişse eksik harfleri yedekten alarak) çizilir.
+        Yalnızca açık oyunun klasöründeki font dosyaları."""
+        import fallback_font
+        import font_preview
+        if not self._game or not path:
+            return None
+        font = Path(path)
+        try:
+            font.resolve().relative_to(Path(self._game["root"]).resolve())
+            stat = font.stat()
+        except (ValueError, OSError):
+            return None
+        if font.suffix.lower() not in font_preview.FONT_SUFFIXES or stat.st_size > font_preview.MAX_FONT:
+            return None
+        target = self._settings["target"]
+        key = (str(font), stat.st_mtime_ns, target)
+        if self._font_prev and self._font_prev[0] == key:
+            return self._font_prev[1]
+        text = font_preview.sample_text(target)
+        out: Dict[str, Any] = {"name": font.name, "text": text, "image": font_preview.render(font, text)}
+        noto = DATA_DIR / "fonts" / "NotoSans-Regular.ttf"
+        if out["image"] and noto.is_file() and target in fallback_font.SUPPORTED_TARGETS:
+            out["fallback"] = font_preview.render(font, text, noto)
+        self._font_prev = (key, out)
+        return out
+
     def _learn_speed(self, game: Dict[str, Any]) -> None:
         """Gerçek çeviri hızını kaydeder: bir sonraki tahmin bu bilgisayar ve hesaba göre olur."""
         lines, seconds = self._eta.worked()
@@ -1924,6 +1952,7 @@ class CapriBridge:
             "engine": "renpy", "lines": None, "unique": None, "files": scripts or compiled,
             "notes": notes, "sample": "", "stats": stats,
             "engine_detail": "Ren'Py",
+            "font_file": ((bad_fonts or fonts)[0].get("path") if fonts else None),
             "font": {"ok": not bad_fonts, "text": "Uyumlu" if not bad_fonts
                      else ("Font gerekli" if target in NO_FONT_FALLBACK else "Otomatik düzeltilecek")},
             "advice": ([{"tone": "warn", "text": f"Oyunun fontlarında {native} karakterleri yok; uygun bir font "
@@ -2108,6 +2137,7 @@ class CapriBridge:
         return info
 
     def _analyze_rpgmaker(self, game: Dict[str, Any]) -> Dict[str, Any]:
+        import rpgm_fonts
         from engine_rpgmaker import detect_rpgmaker_game
         info = game["info"] or detect_rpgmaker_game(game["root"])
         game["info"] = info
@@ -2134,6 +2164,7 @@ class CapriBridge:
         return {
             "engine": "rpgmaker", "lines": len(texts), "unique": unique, "notes": notes,
             "engine_detail": info.version_label,
+            "font_file": (str(rpgm_fonts.fonts_dir(info) / font["font"]) if font and font.get("font") else None),
             "font": ({"ok": not font["missing"] or font["fixed"],
                       "text": "Uyumlu" if not font["missing"] else ("Yedek fontla" if font["fixed"]
                                                                      else "Eksik: " + " ".join(font["missing"][:8]))}
@@ -4024,6 +4055,52 @@ class CapriBridge:
             archive.writestr("ayarlar.json", json.dumps(settings, ensure_ascii=False, indent=2))
             archive.writestr("capri.log", log_tail)
         return target
+
+    def export_standalone_patch(self) -> Optional[str]:
+        """Capri kurulu olmayanların da tek tıkla uygulayıp geri alabileceği yama (zip): çevirinin değiştirdiği ve
+        eklediği dosyalar + uygulama / geri alma betikleri."""
+        import webview
+        import standalone_patch
+        if not self._game:
+            self._toast("Önce bir proje aç.", "warn")
+            return None
+        root = Path(self._game["root"])
+        entries = self._standalone_entries(root)
+        if not entries:
+            self._notify("Paylaşılacak çeviri yok",
+                         "Yama, çevirinin oyunda değiştirdiği dosyalardan oluşur; önce oyunu çevir.", "warn", "alert")
+            return None
+        name = standalone_patch.folder_name(self._game["title"])
+        result = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=f"{name}.zip",
+                                                 file_types=("Zip arşivi (*.zip)",)) if self._window else None
+        if not result:
+            return None
+        target = standalone_patch.build(root, entries, Path(result if isinstance(result, str) else result[0]),
+                                        self._game["title"], APP_VERSION, self._log)
+        if target:
+            self._notify("Capri'siz yama hazır", f"{_n(len(entries))} dosya · {target.name}", "ok", "archive",
+                         {"label": "Klasörü aç", "path": str(target.parent)})
+        return str(target) if target else None
+
+    def _standalone_entries(self, root: Path) -> List[Tuple[str, str]]:
+        import standalone_patch
+        if self._game.get("type") == "renpy":
+            from engine_renpy import analyze_game
+            info = analyze_game(root, lambda _m: None, language=renpy_language_name(self._settings["target"]))
+            originals: List[str] = []
+            backups = sorted((root / "_turkish_backups").glob("turkish_backup_*.zip"))
+            if backups:                                     # en eski yedek: çeviriden önce oyunda olan dosyalar
+                try:
+                    with zipfile.ZipFile(backups[0]) as z:
+                        originals = [n.replace("\\", "/") for n in z.namelist()]
+                except (OSError, zipfile.BadZipFile):
+                    originals = []
+            files = [p for p in info.tl_dir.rglob("*") if p.is_file()] if info.tl_dir.exists() else []
+            support = info.support_file
+            files += [p for p in (support, support.with_suffix(".rpyc")) if p.is_file()]
+            return standalone_patch.from_paths(root, files, originals)
+        backups = [b.path for b in reversed(list_game_backups(root))]
+        return standalone_patch.from_backups(root, backups)
 
     def import_patch(self) -> bool:
         import webview

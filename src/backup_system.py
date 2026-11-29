@@ -31,7 +31,7 @@ class BackupEntry:
     size_bytes: int
 
 
-def _file_hash(path: Path) -> str:
+def quick_hash(path: Path) -> str:
     """Hızlı dosya hash kontrolü (ilk ve son 64KB + boyut)."""
     try:
         size = path.stat().st_size
@@ -103,8 +103,8 @@ def _fill_backup(game_root: Path, engine: str, files_to_backup: List[Path], back
         dest = backup_dir / rel_path
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file_p, dest)
-        source_hash = _file_hash(file_p)
-        if dest.stat().st_size != file_p.stat().st_size or _file_hash(dest) != source_hash:
+        source_hash = quick_hash(file_p)
+        if dest.stat().st_size != file_p.stat().st_size or quick_hash(dest) != source_hash:
             # disk doldu / kopya yarım kaldı: bozuk yedekle oyunu değiştirmeye başlamak yerine dur
             raise OSError(f"Yedek doğrulanamadı: {rel_path} kopyası kaynağıyla aynı değil (disk dolu olabilir).")
 
@@ -221,7 +221,7 @@ def verify_backup(backup: BackupEntry) -> List[str]:
         path = backup.path / rel
         if not path.is_file():
             problems.append(f"{rel} (eksik)")
-        elif path.stat().st_size != entry.get("size") or (entry.get("hash") and _file_hash(path) != entry["hash"]):
+        elif path.stat().st_size != entry.get("size") or (entry.get("hash") and quick_hash(path) != entry["hash"]):
             problems.append(f"{rel} (bozuk)")
     return problems
 

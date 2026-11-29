@@ -1214,4 +1214,10 @@ EN = {
     "TMX dosyası desteklenmeyen bir tanım (DOCTYPE) içeriyor.": "The TMX file contains an unsupported definition (DOCTYPE).",
     "TMX okunamadı: {0}": "Couldn't read the TMX: {0}",
     "Bu bir TMX dosyası değil.": "This is not a TMX file.",
+    "Capri'siz yama (zip)": "Patch without Capri (zip)",
+    "Capri'siz yama hazır": "Patch without Capri is ready",
+    "Paylaşılacak çeviri yok": "Nothing to share",
+    "Yama, çevirinin oyunda değiştirdiği dosyalardan oluşur; önce oyunu çevir.": "The patch is made of the files the translation changed in the game; translate the game first.",
+    "Oyunun fontuyla · {0}": "With the game's font · {0}",
+    "Yedek fontla (çeviriden sonra)": "With the fallback font (after translating)",
 }
