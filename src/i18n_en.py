@@ -1182,4 +1182,11 @@ EN = {
     "{0} yedek · {1} MB": "{0} backups · {1} MB",
     "Altyazı alanını sabitle; yazı değiştikçe çevrilir, oyun penceresi taşınınca alan da kayar.": "Pin the subtitle area; it's translated as the text changes and moves with the game window.",
     "Puanları ve gereksinimleri göster": "Show scores and requirements",
+    "Yeniden analiz": "Analyze again",
+    "BepInEx kur": "Install BepInEx",
+    "Karakterleri tara": "Scan characters",
+    "En eski · orijinal": "Oldest · original",
+    "Windows OCR · {0}": "Windows OCR · {0}",
+    "~{0} satır": "~{0} lines",
+    "Kaydet ({0})": "Save ({0})",
 }

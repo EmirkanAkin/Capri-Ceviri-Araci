@@ -53,6 +53,18 @@ Güncellemeler uygulamanın içinden gelir. Capri henüz kod imzalı değil; Sma
 | **Ekran çevirisi** | **Maskot Capri ile tur** |
 | <img src="docs/media/ocr.png" alt="Ekran çevirisi"> | <img src="docs/media/tour.png" alt="Maskot Capri ile tanıtım turu"> |
 
+## Maskot Capri
+<p>
+<img src="web/mascot/selam.webp" width="120" alt="Capri selam veriyor">
+<img src="web/mascot/bak.webp" width="120" alt="Capri bir yeri gösteriyor">
+<img src="web/mascot/kalem.webp" width="120" alt="Capri kalemle düzeltiyor">
+<img src="web/mascot/basardik.webp" width="120" alt="Capri seviniyor">
+</p>
+
+İlk açılışta, ilk oyunu ekleyince ve her sayfada Capri kısa bir turla neyin nerede olduğunu gösterir. Anlatılana
+uyan 30 pozu var; tıklayınca pozu değişir. Turları başlıkların yanındaki **?** ile ya da Rehber'den yeniden
+açabilirsin.
+
 ## Güvenlik ve gizlilik
 - Oyun dosyaları değişmeden önce yedeklenir; Yedekler'den tek tıkla orijinale dönülür.
 - Metinler yalnızca seçtiğin motora gider; yerel modellerde bilgisayarından çıkmaz. Capri kullanım verisi toplamaz

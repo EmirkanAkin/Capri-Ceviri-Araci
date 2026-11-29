@@ -210,22 +210,16 @@ function renderHero() {
   } else {
     setArt($("#heroPoster"), p.poster, p);
     setText($("#heroTitle"), p.title);
-    const isActive = !!p.active;
+    // Stüdyo yalnızca etkin projeyi gösterir (diğerleri "Projelerim" listesinde)
     const chips = [p.engine_label];
-    const stats = (isActive && S.analysis && S.analysis.stats) || {};
+    const stats = (S.analysis && S.analysis.stats) || {};
     const lines = p.unique || stats.unique;
     if (lines) chips.push(`${stats.exact === false ? "~" : ""}${fmt(lines)} satır`);
-    else if (isActive && S.analysis && S.analysis.meta) chips.push(S.analysis.meta);
-    const model = isActive ? S.settings.model : p.model;
-    if (model) chips.push(S.state.model_labels[model].replace(/ \(.*\)/, ""));
-    chips.push(`${(isActive ? S.settings.source : "en").toUpperCase()} → ${(isActive ? S.settings.target : (p.target || "tr")).toUpperCase()}`);
+    else if (S.analysis && S.analysis.meta) chips.push(S.analysis.meta);
+    chips.push(S.state.model_labels[S.settings.model].replace(/ \(.*\)/, ""));
+    chips.push(`${S.settings.source.toUpperCase()} → ${S.settings.target.toUpperCase()}`);
     setHtml(meta, chips.map((c) => `<span class="meta-chip">${esc(c)}</span>`).join(""));
-    const view = isActive ? heroActive(p) : {
-      tag: (STATUS[p.status] || ["Proje"])[0], tone: "",
-      desc: p.last_action_at ? `Son işlem: ${p.last_action} · ${relTime(p.last_action_at).replace(/\.$/, "")}.`
-        : p.status === "paused" ? "Önceki çeviri yarıda kaldı; açıp kaldığı yerden devam edebilirsin." : "Bu oyunda henüz çeviri yapılmadı.",
-      actions: `<button class="cta" data-action="open" data-path="${esc(p.path)}">Projeyi aç ${icon("right")}</button>`,
-    };
+    const view = heroActive(p);
     setHero(view.tag, view.tone);
     setText($("#heroDesc"), view.desc);
     setHtml(actions, view.actions);
