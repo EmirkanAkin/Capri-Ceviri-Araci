@@ -183,3 +183,18 @@ def test_mascot_blinks_and_talks_only_with_its_own_frames(ui):
     assert "mascot/bak_blink.webp" in srcs and srcs[-1] == "mascot/bak.webp", srcs
     ui.js("endTour()")
     assert ui.js("__errs") == []
+
+
+def test_editor_rows_render_with_tags_and_review_marks(ui):
+    """Editör satırları çizilir: oyun etiketleri vurgulanır, incelenecek satırın nedeni görünür, araç çubuğu tek satırdır."""
+    ui.js("""S.editor = {model: "gemini", query: "", onlyReview: false, total: 2, dirty: {}, compare: null,
+               sources: [{model: "gemini", label: "Google Gemini", count: 2, review: 1}],
+               items: [{src: "{player} joined.", tr: "{player} katıldı."},
+                       {src: "Quit?", tr: "Quit?", flag: true, why: ["İngilizce kalmış"]}]};
+             showPage("editor"); S.tour != null && endTour(); renderEditor();""")
+    time.sleep(0.2)
+    assert ui.js("document.querySelectorAll('#editorBody .trow:not(.head)').length") == 2
+    assert ui.js("document.querySelector('#editorBody .cell-src .tag').textContent") == "{player}"
+    assert "İngilizce kalmış" in ui.js("document.querySelector('#editorBody .cell-why').textContent")
+    assert ui.js("!!document.querySelector('.ed-bar #edApply') && !!document.querySelector('.ed-bar #edFix')")
+    assert ui.js("__errs") == []

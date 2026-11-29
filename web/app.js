@@ -376,6 +376,11 @@ function renderProgress() {
 /* İlerleme olayları arasında kalan/geçen süre saniye saniye akar. */
 setInterval(() => { if (S.busy && document.visibilityState === "visible") renderProgress(); }, 1000);
 
+/* Metindeki oyun etiketleri ({...}, [...], \C[n]) vurgulanır (editör satırları). */
+function highlightTags(text) {
+  return esc(text).replace(/(\{[^}]*\}|\[[^\]]*\]|\\C\[\d+\])/g, '<span class="tag">$1</span>');
+}
+
 /* ── Kenar çubuğu motor kartı ──────────────────────────────────────── */
 function providerStatus(id) {
   const pv = S.providers || {};
@@ -700,17 +705,15 @@ function renderEditor() {
   }).join("");
   const reviewable = ed.items.some((it) => it.flag) || ((ed.sources.find((s) => s.model === ed.model) || {}).review > 0);
   $("#editorBody").innerHTML = `
-    <div class="toolbar">
+    <div class="toolbar ed-bar">
       <select class="input" id="edModel">${ed.sources.map((s) => `<option value="${s.model}" ${s.model === ed.model ? "selected" : ""}>${esc(s.label)} · ${fmt(s.count)} satır</option>`).join("")}</select>
       <input class="input grow" id="edSearch" placeholder="Kaynak veya çeviride ara" value="${esc(ed.query)}" spellcheck="false">
       <button class="filter ${ed.onlyReview ? "on" : ""}" id="edReview">Sadece incelenecekler</button>
-      <span class="status-msg">${fmt(ed.total)} satır</span>
-    </div>
-    <div class="row-actions">
-      <button class="btn lime" id="edSave" title="Ctrl+S" ${dirtyCount ? "" : "disabled"}>${icon("check")}Kaydet${dirtyCount ? ` (${dirtyCount})` : ""}</button>
-      <button class="btn" id="edApply" ${S.busy ? "disabled" : ""}>${icon("play")}Oyuna uygula</button>
       ${reviewable ? `<button class="btn" id="edFix" ${S.busy ? "disabled" : ""} title="Turuncu satırları sorunlarıyla birlikte bir sohbet modeline (Gemini, OpenAI, Claude, Ollama, yerel Gemma 4) düzelttirir">${icon("sparkle")}İncelenmelileri düzelt</button>` : ""}
+      <button class="btn" id="edSave" title="Ctrl+S" ${dirtyCount ? "" : "disabled"}>${icon("check")}Kaydet${dirtyCount ? ` (${dirtyCount})` : ""}</button>
+      <button class="btn lime" id="edApply" ${S.busy ? "disabled" : ""}>${icon("play")}Oyuna uygula</button>
     </div>
+    <div class="status-msg ed-count">${fmt(ed.total)} satır</div>
     <div class="table"><div class="trow head"><div>Kaynak</div><div>Çeviri</div><div></div></div>${rows || `<div class="empty" style="margin:16px;border:0">Eşleşen satır yok.</div>`}</div>
     ${ed.items.length < ed.total ? `<div class="more"><button class="btn" id="edMore">Daha fazla yükle (${fmt(ed.total - ed.items.length)} kaldı)</button></div>` : ""}`;
   $$("#editorBody textarea").forEach(autoGrow);
