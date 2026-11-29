@@ -82,15 +82,27 @@ def test_window_list_skips_own_small_and_minimized_windows():
     assert ocr.capture_window(0) is None
 
 
+def test_window_pixels_cuts_only_the_watched_area():
+    import numpy as np
+    px = np.zeros((300, 400, 4), np.uint8)
+    px[200:260, 50:250, :3] = 200                             # izlenen alan (ekranda 150,250'de)
+    part = ocr.window_pixels(px.tobytes(), 400, 300, 100, 50, (150, 250, 200, 60))
+    assert (part.left, part.top, part.width, part.height) == (150, 250, 200, 60)
+    assert set(part.bgra[3::4]) == {255} and set(part.bgra[0::4]) == {200}
+    edge = ocr.window_pixels(px.tobytes(), 400, 300, 100, 50, (450, 320, 200, 60))   # pencere kenarından taşan alan
+    assert (edge.left, edge.top, edge.width, edge.height) == (450, 320, 50, 30)
+    assert ocr.window_pixels(bytes(400 * 300 * 4), 400, 300, 0, 0) is None           # boş çizim: ekrana düşülür
+
+
 def test_watcher_reads_only_the_chosen_window(monkeypatch):
-    window = ocr.Shot(bytes(range(256)) * (400 * 300 * 4 // 256), 400, 300, left=100, top=50)
-    monkeypatch.setattr(ocr, "capture_window", lambda hwnd: window if hwnd == 7 else None)
-    monkeypatch.setattr(ocr, "capture", lambda *a: pytest.fail("ekran yakalanmamalı"))
+    seen = []
+    monkeypatch.setattr(ocr, "capture_window", lambda hwnd, area: seen.append((hwnd, area)) or "pencere")
+    monkeypatch.setattr(ocr, "capture", lambda *a: "ekran")
     w = ocr.RegionWatcher((150, 250, 200, 60), "en", lambda t, ms: None, follow_window=False,
                           anchor=type("A", (), {"current": lambda s, r: ("ok", r)})(), hwnd=7)
-    part = w._grab(150, 250, 200, 60)
-    assert (part.left, part.top, part.width, part.height) == (150, 250, 200, 60)
-    assert part.bgra == window.crop(50, 200, 250, 260).bgra
+    assert w._grab(150, 250, 200, 60) == "pencere" and seen == [(7, (150, 250, 200, 60))]
+    w.hwnd = None
+    assert w._grab(150, 250, 200, 60) == "ekran"
 
 
 @pytest.mark.skipif(not ocr_ok, reason="Windows OCR yok")
@@ -104,7 +116,7 @@ def test_bridge_finds_area_and_pins_it_to_the_window(tmp_path, monkeypatch):
                              font=ImageFont.truetype("segoeui.ttf", 32))
     r, g, b = img.split()
     shot = ocr.Shot(Image.merge("RGBA", (b, g, r, Image.new("L", img.size, 255))).tobytes(), 1280, 720, 300, 100)
-    monkeypatch.setattr(ocr, "capture_window", lambda hwnd: shot if hwnd == 42 else None)
+    monkeypatch.setattr(ocr, "capture_window", lambda hwnd, area=None: shot if hwnd == 42 else None)
     made = {}
 
     class Watcher:
@@ -127,5 +139,5 @@ def test_bridge_finds_area_and_pins_it_to_the_window(tmp_path, monkeypatch):
     assert x <= 500 and y <= 700 and x + w >= 800 and y + h >= 740 and y > 400, made["rect"]
     assert payloads(windows["pin"], "OCRPIN.update")[0]["state"] == "live"
     blank = ocr.Shot(bytes(1280 * 720 * 4), 1280, 720)
-    monkeypatch.setattr(ocr, "capture_window", lambda hwnd: blank)
+    monkeypatch.setattr(ocr, "capture_window", lambda hwnd, area=None: blank)
     assert "altyazı" in bridge.ocr_auto_region(42)["error"]

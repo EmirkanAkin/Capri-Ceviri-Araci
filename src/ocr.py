@@ -82,10 +82,31 @@ def capture(left: int, top: int, width: int, height: int) -> Shot:
     return Shot(bytes(raw.bgra), raw.width, raw.height, left, top)
 
 
-def capture_window(hwnd: int) -> Optional[Shot]:
+def window_pixels(buf, width: int, height: int, left: int, top: int,
+                  area: Optional[Tuple[int, int, int, int]] = None) -> Optional[Shot]:
+    """
+    PrintWindow çiziminden (yukarıdan aşağı BGRA) istenen ekran alanını kopyasız keser; boş (siyah) çizimde None.
+    Canlı izlemede her karede tüm pencere değil yalnız alan kopyalanır (2560×1440 pencerede ~14 MB yerine birkaç yüz KB).
+    """
+    import numpy as np
+    full = np.frombuffer(buf, np.uint8, width * height * 4).reshape(height, width, 4)
+    if full[::16, ::16, :3].max() <= 12:
+        return None
+    x, y, w, h = area or (left, top, width, height)
+    x0, y0 = min(max(0, x - left), width), min(max(0, y - top), height)
+    x1, y1 = min(width, x - left + w), min(height, y - top + h)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    part = full[y0:y1, x0:x1].copy()
+    part[..., 3] = 255                                        # PrintWindow alfayı 0 bırakabilir; OCR saydam sanmasın
+    return Shot(part.tobytes(), x1 - x0, y1 - y0, left + x0, top + y0)
+
+
+def capture_window(hwnd: int, area: Optional[Tuple[int, int, int, int]] = None) -> Optional[Shot]:
     """
     Pencerenin kendi görüntüsü (PrintWindow, PW_RENDERFULLCONTENT): üstünü başka pencere örtse de yalnız o pencere
-    okunur. Küçültülmüşse ya da çizim boş gelirse (bazı DirectX tam ekranları) ekrandaki yeri yakalanır; yoksa None.
+    okunur. `area` (ekran koordinatı) verilirse yalnız o kısım döner. Çizim boş gelirse (bazı DirectX tam ekranları)
+    ekrandaki yeri yakalanır; pencere küçültülmüş ya da kapanmışsa None.
     """
     u, g = ctypes.windll.user32, ctypes.windll.gdi32
     if not u.IsWindow(hwnd) or u.IsIconic(hwnd):
@@ -109,13 +130,8 @@ def capture_window(hwnd: int) -> Optional[Shot]:
         g.DeleteObject(bmp)
         g.DeleteDC(mem)
         u.ReleaseDC(0, screen)
-    if lines == height:
-        import numpy as np
-        px = np.frombuffer(buf.raw, np.uint8).reshape(height, width, 4).copy()
-        if px[::8, ::8, :3].max() > 12:                      # boş (siyah) çizim değil
-            px[..., 3] = 255                                   # PrintWindow alfayı 0 bırakabilir; OCR saydam sanmasın
-            return Shot(px.tobytes(), width, height, r.left, r.top)
-    return capture(r.left, r.top, width, height)
+    shot = window_pixels(buf, width, height, r.left, r.top, area) if lines == height else None
+    return shot or capture(*(area or (r.left, r.top, width, height)))
 
 
 def signature_diff(a: Optional[bytes], b: Optional[bytes]) -> float:
@@ -496,12 +512,8 @@ class RegionWatcher:
         return self._thread.is_alive() and not self._stop.is_set()
 
     def _grab(self, left: int, top: int, width: int, height: int) -> Shot:
-        if self.hwnd:
-            win = capture_window(self.hwnd)
-            if win is not None:
-                x0, y0 = max(0, left - win.left), max(0, top - win.top)
-                return win.crop(x0, y0, min(win.width, x0 + width), min(win.height, y0 + height))
-        return capture(left, top, width, height)
+        shot = capture_window(self.hwnd, (left, top, width, height)) if self.hwnd else None
+        return shot or capture(left, top, width, height)
 
     def _loop(self) -> None:
         last_sig: Optional[bytes] = None
