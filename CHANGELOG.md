@@ -1,6 +1,15 @@
 # Capri — Değişim Günlüğü
 
 ## [Yayımlanmadı]
+### Yeni arayüz
+- **Sade düzen:** Üst çubuk kalktı; her şey gruplanmış tek bir sol menüde (Çeviri, Araçlar, Motorlar). Dil,
+  güncelleme ve bildirimler başlık çubuğunda; seçili motor ve durumu menünün altında tek satır.
+- **Stüdyo:** Boşken "Oyununu buraya sürükle" alanı; oyun seçiliyken kapak, başlık ve düğmeler tek kartta. Dil ve
+  motor tek satırda, diğer seçenekler "Gelişmiş ayarlar"da. Analiz özeti ve "Çeviriden önce bil" uyarıları.
+- **Sayfalar:** Kütüphane yatay kartlar (durum ve ilerleme) ve aramayla; Çeviri motorları solda liste, sağda ayrıntı;
+  Metin Çevirici ile Dosya Çevirici "Metin ve dosya" altında iki sekme; Editör'de dışa / içe aktarma tek menüde.
+- **Maskot ve turlar** yeni yerleşime göre; açılıştaki demo animasyonu ve proje slaytları kaldırıldı.
+
 ### Oyun motorları
 - **RPG Maker MV eklenti komutları:** Metni bilinen komutlardaki yazılar (GabText baloncukları, D_TEXT ile resme
   yazılan metinler) artık çevriliyor; yazı boyutu ve dosya adları aynen kalıyor, komutu bozacak çeviri yazılmıyor.
