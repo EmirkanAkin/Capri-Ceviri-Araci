@@ -132,6 +132,12 @@ def test_every_page_and_tour_in_every_language(ui, lang, width):
     _audit(ui, lang, "editor (satırlar)", problems)
     ui.js("document.querySelector('[data-menu=\"ioMenu\"]').click()")
     _audit(ui, lang, "editor (menü)", problems)
+    ui.js("""S.editor.incons = [{key: "a", best: "Kaydet", items: [{src: "Save", tr: "Kaydet"}, {src: "Save.", tr: "Kurtar."}]}];
+             S.editor.find = {find: "a", repl: "b", case: false, whole: false, preview: {count: 41, samples: [{src: "A", old: "a", new: "b"}]}};
+             S.editor.onlyIncons = true; renderEditor();""")
+    _audit(ui, lang, "editor (tutarsız + bul-değiştir)", problems)
+    ui.js("S.editor.find.preview = {count: 0, samples: []}; S.editor.incons = []; renderEditor()")
+    _audit(ui, lang, "editor (boş sonuçlar)", problems)
     for name in ui.js("Object.keys(TOURS)"):            # bütün turlar, her adım
         steps = ui.js(f"S.tour != null && endTour(); startTour('{name}'); TOURS['{name}'].steps.length")
         for i in range(steps):

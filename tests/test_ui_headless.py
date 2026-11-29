@@ -196,8 +196,40 @@ def test_editor_rows_render_with_tags_and_review_marks(ui):
     assert ui.js("document.querySelectorAll('#editorBody .trow:not(.head)').length") == 2
     assert ui.js("document.querySelector('#editorBody .cell-src .tag').textContent") == "{player}"
     assert "İngilizce kalmış" in ui.js("document.querySelector('#editorBody .cell-why').textContent")
-    assert ui.js("[...document.querySelectorAll('.ed-bar [data-edtab]')].map(b => b.dataset.edtab)") == ["all", "review", "dirty"]
+    assert ui.js("[...document.querySelectorAll('.ed-bar [data-edtab]')].map(b => b.dataset.edtab)") == ["all", "review", "incons", "dirty"]
     assert ui.js("!!document.querySelector('#page-editor .page-head [data-ed=\"apply\"]')"), "Oyuna uygula başlıkta"
     ui.js("document.querySelector('#editorBody textarea').value = 'X'; document.querySelector('#editorBody textarea').dispatchEvent(new Event('input', {bubbles: true}))")
     assert ui.js("document.querySelector('#edSave').disabled") is False, "değişiklik olunca Kaydet etkin"
+    assert ui.js("__errs") == []
+
+
+def test_editor_consistency_tab_and_find_replace(ui):
+    """Tutarsız sekmesi grupları gösterir ve seçilen çeviriyi gönderir; bul-değiştir önce önizler, sonra uygular."""
+    ui.js("""window.__calls = [];
+             call = async (name, ...args) => { __calls.push([name, ...args]);
+               if (name === "editor_replace") return args[5] ? {ok: true, msg: "ok", count: 1} : {ok: true, count: 1, samples: [{src: "A", old: "Siz", new: "Sen"}]};
+               if (name === "editor_unify") return {ok: true, msg: "ok"};
+               return null; };
+             S.editor = {model: "gemini", query: "", onlyReview: false, onlyDirty: false, total: 3, dirty: {}, compare: null,
+               sources: [{model: "gemini", label: "Google Gemini", count: 3, review: 0}], items: [{src: "Save", tr: "Kaydet"}],
+               incons: [{key: "save", best: "Kaydet", items: [{src: "Save", tr: "Kaydet"}, {src: "Save.", tr: "Kurtar."}]}]};
+             showPage("editor"); S.tour != null && endTour(); renderEditor();""")
+    time.sleep(0.2)
+    assert "1" in ui.js("document.querySelector('[data-edtab=\"incons\"]').textContent")
+    ui.js("document.querySelector('[data-edtab=\"incons\"]').click()")
+    time.sleep(0.1)
+    assert ui.js("document.querySelectorAll('.inc-group .inc-row').length") == 2
+    ui.js("document.querySelector('[data-inc-best=\"0\"]').value = 'Kaydet'; document.querySelector('[data-unify=\"0\"]').click()")
+    time.sleep(0.2)
+    assert ["editor_unify", "gemini", ["Save", "Save."], "Kaydet"] in ui.js("__calls")
+    ui.js("S.editor.onlyIncons = false; renderEditor(); document.querySelector('#edFindBtn').click()")
+    ui.js("""const f = document.querySelector('#edFind'); f.value = 'Siz'; f.dispatchEvent(new Event('input', {bubbles: true}));
+             const r = document.querySelector('#edRepl'); r.value = 'Sen'; r.dispatchEvent(new Event('input', {bubbles: true}));""")
+    assert ui.js("document.querySelector('#edFindApply').disabled") is True, "önizlemeden uygulanmaz"
+    ui.js("document.querySelector('#edFindPreview').click()")
+    time.sleep(0.2)
+    assert ui.js("document.querySelectorAll('.find-item').length") == 1
+    ui.js("document.querySelector('#edFindApply').click()")
+    time.sleep(0.2)
+    assert ["editor_replace", "gemini", "Siz", "Sen", False, False, True] in ui.js("__calls")
     assert ui.js("__errs") == []

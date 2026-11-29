@@ -867,6 +867,7 @@ class CapriBridge:
         self._ui_dict: Dict[str, str] = {}      # arayüz dili sözlüğü (Windows bildirimleri de çevrilir)
         self._speeds = SpeedStore(DATA_DIR / "speeds_v2.json")   # v2: Gemini hızlandı, eski ölçümler geçersiz
         self._editor_cache: Optional[Tuple[Tuple[str, int], Dict[str, str], Dict[str, bool]]] = None
+        self._incons: Optional[Tuple[Tuple[str, Optional[int]], List[Dict[str, Any]]]] = None   # tutarsız gruplar
         self._editor_fold: Optional[Tuple[Dict[str, str], Dict[str, Tuple[str, str]]]] = None
         self._review_ctx: Optional[Tuple[Tuple[Any, ...], Any]] = None   # editör: incelenmeli satır bağlamı
         self._fit_missing: set = set()                 # çeviri klasörü olmayan Ren'Py oyunları (sınır hesaplanamaz)
@@ -3451,6 +3452,7 @@ class CapriBridge:
         fixes = {src: tr for src, tr in changes.items() if tr and cache.get(src) != tr}
         cache.update({src: tr for src, tr in changes.items() if tr})
         _write_json(path, cache, indent=None)
+        self._editor_cache = self._incons = None    # aynı anda iki yazımda dosya zamanı değişmeyebilir
         self._safely(lambda: self._learn_fixes(fixes))
         review_file = review_path_for(path)
         review = [r for r in _read_json(review_file, []) if r not in changes]
@@ -3875,6 +3877,98 @@ class CapriBridge:
         if result["rejected"]:
             self._notify(f"{_n(result['rejected'])} satır alınmadı",
                          "Bu satırlar kaynakta olmayan etiket, kod ya da bağlantı ekliyordu; alınmadı.", "warn", "shield")
+        return True
+
+    # ── Editör araçları: bul ve değiştir, tutarlılık, çeviri belleği (TMX) ───
+    def _lang_pair(self) -> Tuple[str, str]:
+        s = self._settings
+        return ("en" if s["source"] == "auto" else s["source"]), s["target"]
+
+    def editor_replace(self, model: str, find: str, repl: str, case: bool = False, whole: bool = False,
+                       apply: bool = False) -> Dict[str, Any]:
+        """Bütün çevirilerde bul ve değiştir (etiketlerin içine dokunmaz). apply=False: önizleme."""
+        import editor_tools
+        cache, _flags = self._editor_data(self._cache_path(model))
+        changes = editor_tools.find_replace(cache, find, repl, case=case, whole=whole)
+        if apply:
+            return {**(self.editor_save(model, changes) if changes else {"ok": True, "msg": "Değişiklik yok."}),
+                    "count": len(changes)}
+        return {"ok": True, "count": len(changes),
+                "samples": [{"src": src, "old": cache[src], "new": new} for src, new in list(changes.items())[:40]]}
+
+    def editor_inconsistent(self, model: str) -> List[Dict[str, Any]]:
+        """Aynı sayılan satırların farklı çevrildiği gruplar (Editör'deki "Tutarsız" sekmesi). Önbellek dosyası
+        değişmedikçe yeniden hesaplanmaz."""
+        import editor_tools
+        path = self._cache_path(model)
+        cache, _flags = self._editor_data(path)
+        key = (str(path), _mtime_ns(path))
+        held = self._incons
+        if held and held[0] == key:
+            return held[1]
+        groups = editor_tools.inconsistent_groups(cache)
+        self._incons = (key, groups)
+        return groups
+
+    def editor_unify(self, model: str, sources: List[str], chosen: str) -> Dict[str, Any]:
+        """Gruptaki satırların hepsine seçilen çeviri (her satırın noktalama ve büyük harfine uydurularak)."""
+        import editor_tools
+        cache = _read_json(self._cache_path(model), {})
+        changes = editor_tools.unify(cache, sources, chosen)
+        return self.editor_save(model, changes) if changes else {"ok": True, "msg": "Değişiklik yok."}
+
+    def editor_export_tmx(self, model: str = "") -> Optional[str]:
+        """Çeviri belleğini TMX 1.4 olarak dışa aktarır (başka çeviri araçlarında kullanılabilir)."""
+        import webview
+        import editor_tools
+        if not self._game:
+            self._toast("Önce bir proje aç.", "warn")
+            return None
+        model = model or self._settings["model"]
+        cache = _read_json(self._cache_path(model), {})
+        if not cache:
+            self._notify("Dışa aktarılacak çeviri yok", f"{MODEL_LABELS.get(model, model)} önbelleği boş.", "warn", "alert")
+            return None
+        src_lang, tgt_lang = self._lang_pair()
+        safe = re.sub(r"[^\w\- ]+", "", self._game["title"]).strip() or "oyun"
+        result = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=f"{safe}_{tgt_lang}.tmx",
+                                                 file_types=("Çeviri belleği (*.tmx)",)) if self._window else None
+        if not result:
+            return None
+        target = Path(result if isinstance(result, str) else result[0])
+        target.write_text(editor_tools.tmx_dump(cache, src_lang, tgt_lang, APP_VERSION), encoding="utf-8")
+        self._notify("Çeviri belleği dışa aktarıldı", target.name, "ok", "archive",
+                     {"label": "Klasörü aç", "path": str(target.parent)})
+        return str(target)
+
+    def editor_import_tmx(self, model: str = "") -> bool:
+        """TMX'teki çevirileri önbelleğe alır: oyunda olan satırlar düzelir, henüz çevrilmeyenler çeviri sırasında
+        hazır gelir. Etiketi bozan satırlar alınmaz."""
+        import webview
+        if not self._game:
+            self._toast("Önce bir proje aç.", "warn")
+            return False
+        result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("Çeviri belleği (*.tmx;*.xml)",)) \
+            if self._window else None
+        return bool(result) and self._apply_tmx_file(Path(result[0]), model or self._settings["model"])
+
+    def _apply_tmx_file(self, path: Path, model: str) -> bool:
+        import editor_tools
+        src_lang, tgt_lang = self._lang_pair()
+        try:
+            raw = path.read_bytes()
+            text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8-sig")
+            pairs = editor_tools.tmx_load(text, src_lang, tgt_lang)
+        except (OSError, ValueError, UnicodeDecodeError) as error:
+            self._notify("TMX okunamadı", str(error), "error", "alert")
+            return False
+        cache = _read_json(self._cache_path(model), {})
+        good = {s: t for s, t in pairs.items() if prov.placeholders_valid(s, t) and cache.get(s) != t}
+        if good:
+            self.editor_save(model, good)
+        self._notify("Çeviri belleği içe aktarıldı",
+                     f"{_n(len(good))} satır alındı · {_n(len(pairs) - len(good))} aynı ya da etiketi uyuşmadığı için alınmadı.",
+                     "ok" if good else "warn", "archive")
         return True
 
     def save_diagnostics(self) -> Optional[str]:

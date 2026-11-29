@@ -826,3 +826,20 @@ label.set-row { cursor: pointer; }
 .ss-row select.ss-model { min-width: 200px; }
 .set-ctl select.input { width: auto; min-width: 240px; max-width: 100%; }
 .tx-bar .input { width: auto; min-width: 190px; }
+
+/* Editör: bul ve değiştir, tutarsız gruplar */
+#edFindBtn.on { background: var(--surface-3); }
+.find-box { margin-bottom: 14px; padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid #222326; }
+.find-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.find-row .input { width: 220px; margin-top: 0; height: 38px; }
+.find-list { margin-top: 12px; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.find-item { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 13px; }
+.find-item .old { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(255, 128, 119, .6); }
+.find-item svg.i { width: 14px; height: 14px; color: var(--muted); }
+.inc-list { display: grid; gap: 12px; }
+.inc-group { padding: 14px 16px; border-radius: 14px; background: var(--panel); border: 1px solid #222326; }
+.inc-rows { display: grid; gap: 6px; }
+.inc-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; font-size: 13.5px; }
+.inc-row .cell-src { padding: 0; border: 0; }
+.inc-act { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.inc-act .input { flex: 1 1 240px; margin-top: 0; height: 36px; }

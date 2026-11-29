@@ -685,7 +685,9 @@ async function loadEditor(reset) {
   ed.sources = sources;
   S.editor = ed;
   if (reset) { ed.items = []; ed.offset = 0; }
-  const res = await call("editor_load", ed.model, ed.query, ed.onlyReview, ed.offset, 80);
+  const [res, incons] = await Promise.all([call("editor_load", ed.model, ed.query, ed.onlyReview, ed.offset, 80),
+    reset || !ed.incons ? call("editor_inconsistent", ed.model) : Promise.resolve(ed.incons)]);
+  ed.incons = incons || [];
   if (!res) return;
   ed.total = res.total;
   ed.items = reset ? res.items : ed.items.concat(res.items);
@@ -718,8 +720,10 @@ function renderEditor() {
         ${it.src in ed.dirty ? `<button class="sq" data-revert="${i}" title="Değişikliği geri al">${icon("undo")}</button>` : ""}</div>
       ${ed.compare && ed.compare.i === i ? compareBox(ed.compare) : ""}</div>`;
   }).join("");
-  const tab = ed.onlyDirty ? "dirty" : ed.onlyReview ? "review" : "all";
-  const tabs = [["all", "Tümü", source.count || ed.total], ["review", "İncelenmeli", source.review || 0], ["dirty", "Düzenlenen", dirtyCount]]
+  const tab = ed.onlyIncons ? "incons" : ed.onlyDirty ? "dirty" : ed.onlyReview ? "review" : "all";
+  const incons = ed.incons || [];
+  const tabs = [["all", "Tümü", source.count || ed.total], ["review", "İncelenmeli", source.review || 0],
+    ["incons", "Tutarsız", incons.length], ["dirty", "Düzenlenen", dirtyCount]]
     .map(([id, label, n]) => `<button class="filter ${tab === id ? "on" : ""}" role="tab" aria-selected="${tab === id}" data-edtab="${id}">${label}<span>${fmt(n)}</span></button>`).join("");
   $("#editorBody").innerHTML = `
     <div class="toolbar ed-bar">
@@ -728,12 +732,42 @@ function renderEditor() {
       <span class="tx-spacer"></span>
       ${ed.sources.length > 1 ? `<select class="input" id="edModel" aria-label="Çeviri motoru">${ed.sources.map((x) => `<option value="${x.model}" ${x.model === ed.model ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>` : ""}
       <input class="input ed-search" id="edSearch" placeholder="Kaynak veya çeviride ara" value="${esc(ed.query)}" spellcheck="false">
+      <button class="btn ${ed.find ? "on" : ""}" id="edFindBtn" aria-expanded="${!!ed.find}">${icon("search")}Bul ve değiştir</button>
     </div>
-    <div class="table ed-table"><div class="trow head"><span></span><div>Kaynak</div><div>Çeviri</div><div></div></div>${rows || `<div class="empty" style="margin:16px;border:0">Eşleşen satır yok.</div>`}
+    ${ed.find ? findBox(ed.find) : ""}
+    ${tab === "incons" ? inconsBox(incons) : `<div class="table ed-table"><div class="trow head"><span></span><div>Kaynak</div><div>Çeviri</div><div></div></div>${rows || `<div class="empty" style="margin:16px;border:0">Eşleşen satır yok.</div>`}
       <div class="ed-foot"><span>${fmt(Math.min(ed.items.length, ed.total))} / ${fmt(ed.total)} satır</span>
-        ${ed.items.length < ed.total ? `<button class="btn sm" id="edMore">Daha fazla yükle (${fmt(ed.total - ed.items.length)} kaldı)</button>` : ""}</div></div>`;
+        ${ed.items.length < ed.total ? `<button class="btn sm" id="edMore">Daha fazla yükle (${fmt(ed.total - ed.items.length)} kaldı)</button>` : ""}</div></div>`}`;
   $$("#editorBody textarea").forEach(autoGrow);
   syncEditorButtons();
+}
+
+/* Bul ve değiştir paneli: önizleme sunucuda bütün çevirilerde yapılır (etiketlerin içine dokunulmaz) */
+function findBox(f) {
+  const p = f.preview;
+  return `<div class="find-box">
+    <div class="find-row">
+      <input class="input" id="edFind" placeholder="Bul" value="${esc(f.find || "")}" spellcheck="false">
+      <input class="input" id="edRepl" placeholder="Yerine" value="${esc(f.repl || "")}" spellcheck="false">
+      <label class="tx-auto"><input type="checkbox" id="edCase" ${f.case ? "checked" : ""}>Büyük/küçük harf</label>
+      <label class="tx-auto"><input type="checkbox" id="edWhole" ${f.whole ? "checked" : ""}>Tam sözcük</label>
+      <button class="btn sm" id="edFindPreview">Önizle</button>
+      <button class="btn sm lime" id="edFindApply" ${p && p.count ? "" : "disabled"}>Hepsini değiştir${p ? ` (${fmt(p.count)})` : ""}</button>
+    </div>
+    ${p ? (p.count ? `<div class="find-list">${p.samples.map((x) => `<div class="find-item"><span class="old">${highlightTags(x.old)}</span>
+        ${icon("right")}<span>${highlightTags(x.new)}</span></div>`).join("")}${p.count > p.samples.length ? `<div class="field-hint">…ve ${fmt(p.count - p.samples.length)} satır daha</div>` : ""}</div>`
+      : `<p class="field-hint">Eşleşen çeviri yok.</p>`) : ""}
+  </div>`;
+}
+
+/* Tutarsız sekmesi: aynı sayılan satırların farklı çevirileri; önerilen çeviri düzenlenip hepsine verilir */
+function inconsBox(groups) {
+  if (!groups.length) return `<div class="empty">Tutarsız çeviri yok. Aynı cümlenin her yerde aynı çevrildiği görülüyor.</div>`;
+  return `<div class="inc-list">${groups.map((g, gi) => `<section class="inc-group">
+      <div class="inc-rows">${g.items.map((x) => `<div class="inc-row"><span class="cell-src selectable">${highlightTags(x.src)}</span><span>${esc(x.tr)}</span></div>`).join("")}</div>
+      <div class="inc-act"><input class="input" data-inc-best="${gi}" value="${esc(g.best)}" aria-label="Önerilen çeviri" spellcheck="false">
+        <button class="btn sm lime" data-unify="${gi}">${icon("check")}Hepsini bununla eşle</button></div>
+    </section>`).join("")}</div>`;
 }
 
 async function saveEditor() {
@@ -1579,6 +1613,8 @@ document.addEventListener("click", async (ev) => {
     case "import-patch": if (await call("import_patch")) loadEditor(true); break;
     case "export-csv": call("editor_export_csv", (S.editor && S.editor.model) || ""); break;
     case "import-csv": if (await call("editor_import_csv", (S.editor && S.editor.model) || "")) loadEditor(true); break;
+    case "export-tmx": call("editor_export_tmx", (S.editor && S.editor.model) || ""); break;
+    case "import-tmx": if (await call("editor_import_tmx", (S.editor && S.editor.model) || "")) loadEditor(true); break;
     case "json-file": case "json-folder": {
       const picked = await call("json_pick", el.dataset.action === "json-folder" ? "folder" : "file");
       if (picked) $("#jsonInput").value = picked;
@@ -1606,6 +1642,14 @@ document.addEventListener("click", async (ev) => {
 /* Editör etkileşimleri */
 $("#editorBody").addEventListener("input", (ev) => {
   const t = ev.target;
+  const f = S.editor && S.editor.find;
+  if (f && ["edFind", "edRepl", "edCase", "edWhole"].includes(t.id)) {
+    ({ edFind: () => { f.find = t.value; }, edRepl: () => { f.repl = t.value; }, edCase: () => { f.case = t.checked; },
+       edWhole: () => { f.whole = t.checked; } })[t.id]();
+    f.preview = null;
+    $("#edFindApply").disabled = true;
+    return;
+  }
   if (t.dataset.edit === undefined) return;
   const it = S.editor.items[Number(t.dataset.edit)];
   if (t.value === it.tr) delete S.editor.dirty[it.src]; else S.editor.dirty[it.src] = t.value;
@@ -1647,6 +1691,7 @@ $("#page-editor").addEventListener("click", async (ev) => {
     const t = btn.dataset.edtab;
     const review = t === "review";
     ed.onlyDirty = t === "dirty";
+    ed.onlyIncons = t === "incons";
     if (review !== ed.onlyReview) { ed.onlyReview = review; loadEditor(true); } else renderEditor();
     return;
   }
@@ -1668,6 +1713,25 @@ $("#page-editor").addEventListener("click", async (ev) => {
   }
   if (btn.dataset.cmpClose !== undefined) { ed.compare = null; renderEditor(); return; }
   if (btn.id === "edMore") { ed.offset = ed.items.length; loadEditor(false); }
+  const unsaved = () => Object.keys(ed.dirty).length && (toast({ title: "Önce değişiklikleri kaydet", tone: "warn" }), true);
+  if (btn.id === "edFindBtn") { ed.find = ed.find ? null : { find: "", repl: "", case: false, whole: false }; renderEditor(); if (ed.find) $("#edFind").focus(); }
+  if (btn.id === "edFindPreview" && ed.find) {
+    const f = ed.find;
+    f.preview = await call("editor_replace", ed.model, f.find, f.repl, f.case, f.whole, false);
+    renderEditor();
+  }
+  if (btn.id === "edFindApply" && ed.find && !unsaved()) {
+    const f = ed.find;
+    const res = await call("editor_replace", ed.model, f.find, f.repl, f.case, f.whole, true);
+    if (res) { toast({ title: res.msg, tone: res.ok ? "ok" : "error" }); ed.find.preview = null; loadEditor(true); }
+  }
+  if (btn.dataset.unify !== undefined && !unsaved()) {
+    const g = ed.incons[Number(btn.dataset.unify)];
+    const chosen = $(`[data-inc-best="${btn.dataset.unify}"]`).value.trim();
+    if (!g || !chosen) return;
+    const res = await call("editor_unify", ed.model, g.items.map((x) => x.src), chosen);
+    if (res) { toast({ title: res.msg, tone: res.ok ? "ok" : "error" }); loadEditor(true); }
+  }
   if (btn.id === "edFix") {
     if (Object.keys(ed.dirty).length) { toast({ title: "Önce değişiklikleri kaydet", tone: "warn" }); return; }
     call("editor_fix_review", ed.model);
