@@ -12,6 +12,8 @@
   bölünüyordu: 40 satır yaklaşık 8,5 dakikada çevrilmeden geçiyor, çeviri donmuş görünüyordu. Artık reddedilen anahtar
   ilk hatada bırakılıyor, günlüğe bir kez yazılıyor ve iş diğer anahtarlarla sürüyor; hiçbiri çalışmıyorsa çeviri
   "API anahtarı kabul edilmedi" uyarısıyla hemen duruyor.
+- **Durdur hemen durduruyor:** Gemini çevirisinde "Durdur" artık yanıt bekleyen partinin bitmesini beklemiyor;
+  çevrilenler kaydedilip çeviri bir saniye içinde duruyor.
 - **Paralel Gemini çevirisi ortak kuyrukla:** Partiler işçilere baştan bölünmüyor; işini bitiren işçi yavaş kalanın
   payını alıyor.
 - **Sessiz beklemeler günlükte:** Hız sınırı, zaman aşımı ve kullanılamayan model artık teknik günlüğe (her model için

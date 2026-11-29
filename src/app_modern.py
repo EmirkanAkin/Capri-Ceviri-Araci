@@ -1057,6 +1057,7 @@ class CapriBridge:
         try:
             import engine_renpy
             engine_renpy.NOTICE = self._notice
+            engine_renpy.CANCEL = self._cancel
         except Exception:
             pass
         self._ui.emit("busy", {"busy": True, "label": label})
@@ -1079,6 +1080,9 @@ class CapriBridge:
                 self._task_failed(label, describe_error(exc), "error")
             finally:
                 self._translating = False
+                engine_renpy = sys.modules.get("engine_renpy")
+                if engine_renpy is not None and engine_renpy.CANCEL is self._cancel:
+                    engine_renpy.CANCEL = None        # durdurma bayrağı yalnız bu görev boyunca geçerli
                 with self._busy_lock:
                     self._busy = False
                 self._safely(outcome)
@@ -1708,7 +1712,7 @@ class CapriBridge:
             entry[0].set()
 
     def cancel(self) -> bool:
-        """Süren çeviriyi bir sonraki parti sonunda durdurur."""
+        """Süren çeviriyi durdurur (Gemini'de bekleyen istek beklenmez; diğer motorlarda geçerli parti biter)."""
         if not self._busy:
             return False
         self._cancel.set()

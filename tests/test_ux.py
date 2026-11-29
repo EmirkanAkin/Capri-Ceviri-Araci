@@ -962,6 +962,29 @@ def test_gemini_rejected_key_is_dropped_and_others_finish_its_work(tmp_path, mon
     assert sum("2. Gemini API anahtarı reddedildi" in l and "PERMISSION_DENIED" in l for l in logs) == 1
 
 
+def test_gemini_stop_does_not_wait_for_a_slow_batch(tmp_path, monkeypatch):
+    """Durdur: yanıt bekleyen istek bitmeden çeviri durur (eskiden parti bitene kadar, yavaş partide dakikalarca)."""
+    import io
+    import threading
+    from engine_common import TranslationCancelled
+    er, _used = _gemini_with_keys(monkeypatch, set())
+    release = threading.Event()
+
+    def slow(req, timeout):
+        release.wait(5)                        # Gemini hiç yanıt vermiyor
+        return io.BytesIO(b"{}")
+
+    monkeypatch.setattr(er.urllib.request, "urlopen", slow)
+    cancel = threading.Event()
+    monkeypatch.setattr(er, "CANCEL", cancel)
+    threading.Timer(0.2, cancel.set).start()
+    started = time.perf_counter()
+    with pytest.raises(TranslationCancelled):
+        er.translate_with_gemini([f"l{i}" for i in range(200)], {}, tmp_path / "c.json", "k1", log=lambda s: None)
+    release.set()
+    assert time.perf_counter() - started < 1.5
+
+
 def test_gemini_all_keys_rejected_stops_with_clear_error(tmp_path, monkeypatch):
     import user_errors
     er, used = _gemini_with_keys(monkeypatch, {"k1", "k2", "k3"})

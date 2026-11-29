@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -27,7 +28,7 @@ import urllib
 import zipfile
 import zlib
 
-from engine_common import interjection_only, localize_interjection
+from engine_common import TranslationCancelled, interjection_only, localize_interjection
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -2269,6 +2270,7 @@ def translate_with_gemini(
 
                 switched = False
                 for model_name in candidates:
+                    _check_cancel()
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
                     req = urllib.request.Request(
                         url,
@@ -2389,7 +2391,7 @@ def translate_with_gemini(
                     s0 = str(items[0]) if items[0] is not None else ""
                     failed.add(s0)
                     return {s0: s0}
-            except (GeminiQuotaExhausted, GeminiKeyRejected):
+            except (GeminiQuotaExhausted, GeminiKeyRejected, TranslationCancelled):
                 raise
             except Exception as err:
                 log(f"Uyarı: Parça çevirisinde hata ({err}), kaynak metin korundu.")
@@ -2464,7 +2466,13 @@ def translate_with_gemini(
         finished = 0
         try:
             while finished < workers:
-                item = results.get()
+                try:
+                    item = results.get(timeout=0.25)
+                except queue.Empty:
+                    if CANCEL is not None and CANCEL.is_set():
+                        _write_cache_file(cache, cache_path, failed)
+                        _check_cancel()
+                    continue
                 if item is None:
                     finished += 1
                 else:
@@ -2526,6 +2534,12 @@ class GeminiKeyRejected(RuntimeError):
 
 # Uygulamanın ilerleme paneline kısa durum notu iletir (ör. "hız sınırı: kısa bekleme")
 NOTICE: Callable[[str], None] | None = None
+CANCEL: "threading.Event | None" = None   # uygulamanın "Durdur" bayrağı: Gemini istekleri arasında da bakılır
+
+
+def _check_cancel() -> None:
+    if CANCEL is not None and CANCEL.is_set():
+        raise TranslationCancelled()
 GEMINI_TIMEOUT = 60       # sn: hızlı modellerde 40 satırlık parti 2-10 sn sürer; 15 sn bazen bitmiş işi kesiyordu
 GEMINI_FAST_MODELS = 4    # en fazla bu kadar hızlı model denenir (orijinal motor 3 model kullanıyordu)
 GEMINI_BATCH = 40         # küçük parti: ilerleme sık güncellenir, tek hata az iş kaybettirir
