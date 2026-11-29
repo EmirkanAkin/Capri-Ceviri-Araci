@@ -1,0 +1,131 @@
+"""Ekran çevirisi: oyun penceresini listeden seçip yalnız onu okuma ve altyazı alanını otomatik bulma."""
+import pytest
+from PIL import Image, ImageDraw, ImageFont
+
+import ocr
+from ocr import OcrLine, find_subtitle_area
+from test_app import make_bridge
+from test_ocr import FakeWindow, ocr_ok, payloads
+
+
+def contains(rect, box):
+    x, y, w, h = rect
+    bx, by, bw, bh = box
+    return x <= bx and y <= by and x + w >= bx + bw and y + h >= by + bh
+
+
+def test_left_aligned_dialogue_box_wins_over_menu_and_hud():
+    lines = [OcrLine("Quest: Find the old lighthouse", 900, 40, 340, 26),          # üstte görev yazısı
+             OcrLine("Mira", 160, 520, 60, 28),                                    # konuşmacı adı
+             OcrLine("I never thought we'd make it this far.", 160, 560, 620, 30),
+             OcrLine("Let's rest here for the night.", 160, 600, 470, 30),
+             OcrLine("Back History Skip Auto Save Load", 420, 690, 440, 18)]       # hızlı menü
+    rect = find_subtitle_area(lines, 1280, 720)
+    assert rect and contains(rect, (160, 560, 620, 70))
+    assert rect[1] > 400 and rect[1] + rect[3] < 690, "menü ve görev yazısı alana girmez"
+    assert rect[0] + rect[2] >= 160 + 0.6 * 1280 - 1, "sonraki uzun satırlar için sağa pay"
+
+
+def test_centered_subtitle_grows_both_ways_and_leaves_room_for_another_line():
+    rect = find_subtitle_area([OcrLine("Get down, they're coming!", 520, 640, 240, 32)], 1280, 720)
+    x, y, w, h = rect
+    assert abs((x + w / 2) - 640) < 4 and w >= 0.7 * 1280
+    assert y < 640 - 32 and h >= 4 * 32
+
+
+def test_nothing_readable_in_lower_half():
+    assert find_subtitle_area([OcrLine("Chapter One: The Storm", 400, 80, 480, 40)], 1280, 720) is None
+    assert find_subtitle_area([OcrLine("HP 120", 20, 680, 80, 20)], 1280, 720) is None
+    assert find_subtitle_area([], 1280, 720) is None
+
+
+@pytest.mark.skipif(not ocr_ok, reason="Windows OCR yok")
+def test_real_ocr_finds_dialogue_in_window_shot():
+    img = Image.new("RGB", (1280, 720), (40, 70, 110))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((120, 520, 1160, 690), fill=(14, 14, 20))
+    big, small = ImageFont.truetype("segoeui.ttf", 30), ImageFont.truetype("segoeui.ttf", 20)
+    draw.text((900, 30), "Gold 1250", fill=(250, 220, 90), font=small)
+    draw.text((150, 540), "The storm is getting worse by the hour.", fill=(240, 240, 240), font=big)
+    draw.text((150, 585), "We should find shelter before dark.", fill=(240, 240, 240), font=big)
+    r, g, b = img.split()
+    shot = ocr.Shot(Image.merge("RGBA", (b, g, r, Image.new("L", img.size, 255))).tobytes(), 1280, 720)
+    rect = find_subtitle_area(ocr.OCR.recognize(shot, "en").lines, 1280, 720)
+    assert rect and contains(rect, (150, 545, 560, 80)) and rect[1] > 450
+
+
+class FakeApi:
+    def __init__(self):
+        self.w = {1: ("Game", 50, False, (0, 0, 1280, 720)), 2: ("Capri", 99, False, (0, 0, 1200, 800)),
+                  3: ("Tray", 50, False, (0, 0, 200, 40)), 4: ("Other", 51, True, (0, 0, 1280, 720))}
+
+    def top_level(self):
+        return list(self.w)
+
+    def pid(self, h):
+        return self.w[h][1]
+
+    def minimized(self, h):
+        return self.w[h][2]
+
+    def rect(self, h):
+        return self.w[h][3]
+
+    def title(self, h):
+        return self.w[h][0]
+
+
+def test_window_list_skips_own_small_and_minimized_windows():
+    assert ocr.list_windows(FakeApi(), own_pid=99) == [{"hwnd": 1, "title": "Game", "width": 1280, "height": 720}]
+    real = ocr.list_windows()                 # gerçek Win32 çağrıları hatasız döner
+    assert all(set(w) == {"hwnd", "title", "width", "height"} for w in real)
+    assert ocr.capture_window(0) is None
+
+
+def test_watcher_reads_only_the_chosen_window(monkeypatch):
+    window = ocr.Shot(bytes(range(256)) * (400 * 300 * 4 // 256), 400, 300, left=100, top=50)
+    monkeypatch.setattr(ocr, "capture_window", lambda hwnd: window if hwnd == 7 else None)
+    monkeypatch.setattr(ocr, "capture", lambda *a: pytest.fail("ekran yakalanmamalı"))
+    w = ocr.RegionWatcher((150, 250, 200, 60), "en", lambda t, ms: None, follow_window=False,
+                          anchor=type("A", (), {"current": lambda s, r: ("ok", r)})(), hwnd=7)
+    part = w._grab(150, 250, 200, 60)
+    assert (part.left, part.top, part.width, part.height) == (150, 250, 200, 60)
+    assert part.bgra == window.crop(50, 200, 250, 260).bgra
+
+
+@pytest.mark.skipif(not ocr_ok, reason="Windows OCR yok")
+def test_bridge_finds_area_and_pins_it_to_the_window(tmp_path, monkeypatch):
+    bridge = make_bridge(tmp_path, monkeypatch, model="gemini")
+    windows = {k: FakeWindow() for k in ("select", "popup", "pin")}
+    bridge.set_ocr_windows(windows, (1920, 1080), 1.0)
+    assert bridge.ocr_auto_region(0)["ok"] is False                       # pencere seçilmedi
+    img = Image.new("RGB", (1280, 720), (20, 20, 26))
+    ImageDraw.Draw(img).text((200, 600), "Where did everyone go?", fill=(240, 240, 240),
+                             font=ImageFont.truetype("segoeui.ttf", 32))
+    r, g, b = img.split()
+    shot = ocr.Shot(Image.merge("RGBA", (b, g, r, Image.new("L", img.size, 255))).tobytes(), 1280, 720, 300, 100)
+    monkeypatch.setattr(ocr, "capture_window", lambda hwnd: shot if hwnd == 42 else None)
+    made = {}
+
+    class Watcher:
+        def __init__(self, rect, *a, hwnd=None, **k):
+            made.update(rect=rect, hwnd=hwnd)
+            self.running, self.paused = True, False
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+    monkeypatch.setattr(ocr, "RegionWatcher", Watcher)
+    monkeypatch.setattr(bridge, "_ocr_target", lambda rect: bridge._ocr_hwnd)
+    assert bridge.ocr_auto_region(41)["ok"] is False                      # okunamayan pencere
+    out = bridge.ocr_auto_region(42)
+    assert out["ok"] and made["hwnd"] == 42 and windows["pin"].visible
+    x, y, w, h = made["rect"]
+    assert x <= 500 and y <= 700 and x + w >= 800 and y + h >= 740 and y > 400, made["rect"]
+    assert payloads(windows["pin"], "OCRPIN.update")[0]["state"] == "live"
+    blank = ocr.Shot(bytes(1280 * 720 * 4), 1280, 720)
+    monkeypatch.setattr(ocr, "capture_window", lambda hwnd: blank)
+    assert "altyazı" in bridge.ocr_auto_region(42)["error"]

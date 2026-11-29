@@ -423,6 +423,13 @@
               <p class="panel-desc">Altyazı alanını sabitle; yazı değiştikçe çevrilir, oyun penceresi taşınınca alan da kayar.</p>
               <div class="row-actions"><button class="btn" data-action="ocr-pin" id="ocrPinBtn"><svg class="i"><use href="#i-pin"/></svg>Alanı sabitle</button><span class="hotkey" id="hkPinView">Ctrl + Shift + Y</span></div>
             </div>
+            <div class="ocr-action wide">
+              <div class="grow"><div class="panel-title">Oyun penceresi</div>
+                <p class="panel-desc">Pencereyi seçersen yalnız o okunur; üstüne gelen pencereler karışmaz. Altyazının yerini de kendisi bulur.</p></div>
+              <div class="row-actions"><select class="input" id="ocrWindow" aria-label="Oyun penceresi"></select>
+                <button class="sq" data-action="ocr-windows" title="Listeyi yenile" aria-label="Listeyi yenile"><svg class="i"><use href="#i-undo"/></svg></button>
+                <button class="btn" data-action="ocr-auto" id="ocrAutoBtn"><svg class="i"><use href="#i-sparkle"/></svg>Altyazıyı bul</button></div>
+            </div>
           </div>
           <div class="panel set-list">
             <div class="panel-title">Ayarlar</div>

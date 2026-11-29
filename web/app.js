@@ -192,6 +192,7 @@ function showPage(id) {
   if (id === "translator") setTimeout(() => $("#txInput").focus(), 50);
   if (id === "ocr") call("ocr_status").then((o) => { if (o) { S.ocr = o; renderOcr(); } });
   if (id === "ocr") call("ocr_history").then((h) => { S.ocrHistory = h || []; renderOcrHistory(); });
+  if (id === "ocr") loadOcrWindows();
   if (id === "editor") loadEditor(true);
   if (id === "library") call("queue_state").then((q) => { if (q) { setQueue(q); renderQueue(); syncQueueButtons(); } });
   if (id === "glossary") loadGlossary();
@@ -1290,6 +1291,16 @@ function renderOcrHistory() {
     : `<div class="empty" style="margin-top:0;padding:18px">Henüz ekran çevirisi yok.</div>`;
 }
 
+// Oyun penceresi seçimi: başlıklar kullanıcı içeriğidir, çevrilmez
+async function loadOcrWindows() {
+  const r = await call("ocr_windows");
+  const box = $("#ocrWindow");
+  if (!r || !box) return;
+  box.innerHTML = `<option value="0">Pencere seçilmedi (tüm ekran)</option>` + r.windows.map((w) =>
+    `<option value="${w.hwnd}" data-no-i18n ${w.hwnd === r.selected ? "selected" : ""}>${esc(w.title)} · ${w.width}×${w.height}</option>`).join("");
+  $("#ocrAutoBtn").disabled = !r.selected;
+}
+
 function renderOcr() {
   if (!S.state) return;
   const o = S.ocr || {};
@@ -1679,6 +1690,14 @@ document.addEventListener("click", async (ev) => {
     case "ocr-once": call("ocr_start_ui", "once"); break;
     case "ocr-pin": call("ocr_start_ui", "pin"); break;
     case "ocr-unpin": call("ocr_pin_stop", false); break;
+    case "ocr-windows": loadOcrWindows(); break;
+    case "ocr-auto":
+      el.disabled = true;
+      call("ocr_auto_region", Number($("#ocrWindow").value)).then((r) => {
+        el.disabled = false;
+        if (r && !r.ok) toast({ title: "Altyazı bulunamadı", text: r.error, tone: "warn" });
+      });
+      break;
     default: break;
   }
 });
@@ -1858,6 +1877,7 @@ $("#txHistoryClear").addEventListener("click", () => { try { localStorage.remove
 document.addEventListener("change", (e) => {
   if (e.target.id === "gpuAuto") updateSettings({ gpu_auto: e.target.checked });
   if (e.target.id === "ocrModel") updateSettings({ ocr_model: e.target.value });
+  if (e.target.id === "ocrWindow") { call("ocr_set_window", Number(e.target.value)); $("#ocrAutoBtn").disabled = e.target.value === "0"; }
 });
 $("#ocrInterval").addEventListener("input", (e) => { $("#ocrIntervalVal").textContent = `${e.target.value} ms`; });
 $("#ocrInterval").addEventListener("change", (e) => updateSettings({ ocr_interval: Number(e.target.value) }));
@@ -2311,6 +2331,7 @@ const PAGE_TOURS = {
   ocr: [
     ['#page-ocr [data-action="ocr-once"]', "Ekran Çevirisi", "Ekran Çevirisi, dosyası çevrilemeyen oyunlar içindir: ekrandaki yazıyı okur (OCR) ve çevirisini hemen yanında gösterir."],
     ['#page-ocr [data-action="ocr-pin"]', "Nasıl kullanılır?", "Kısayola bas (varsayılan Ctrl+Shift+T) ve çevrilecek alanı fareyle seç. Sabit modda seçtiğin alan izlenir, metin değiştikçe kendiliğinden çevrilir."],
+    ["#ocrWindow", "Oyun penceresi", "Oyunun penceresini listeden seç: yalnız o okunur. “Altyazıyı bul” konuşma alanını kendisi bulup izlemeye başlar."],
     [() => $("#ocrSpeakToggle") && $("#ocrSpeakToggle").closest("label"), "İpucu", "Sesli okumayı açarsan çeviriler sesli de okunur."],
   ],
 };

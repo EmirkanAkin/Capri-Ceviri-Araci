@@ -7,6 +7,8 @@ Ek model gerektirmez; küçük bir alanı ~5-15 ms'de tanır.
 - `capture()` / `capture_monitor()` : mss ile hızlı ekran görüntüsü (BGRA)
 - `recognize()`                    : BGRA görüntüden satır/paragraf çıkarır
 - `RegionWatcher`                  : sabitlenmiş alanı izler, değişince yeniden okur
+- `list_windows()` / `capture_window()`: oyun penceresini listeden seçip yalnız onu okur (üstündeki pencereler karışmaz)
+- `find_subtitle_area()`           : pencerede altyazının/diyalog kutusunun yerini bulur
 - `HotkeyManager`                  : sistem geneli kısayollar (RegisterHotKey)
 - `prepare_overlay_window()`       : pencereyi ekran yakalamadan gizler, köşeleri yuvarlar
 """
@@ -78,6 +80,42 @@ def monitor_rect(index: int = 1) -> Dict[str, int]:
 def capture(left: int, top: int, width: int, height: int) -> Shot:
     raw = _sct().grab({"left": left, "top": top, "width": max(1, width), "height": max(1, height)})
     return Shot(bytes(raw.bgra), raw.width, raw.height, left, top)
+
+
+def capture_window(hwnd: int) -> Optional[Shot]:
+    """
+    Pencerenin kendi görüntüsü (PrintWindow, PW_RENDERFULLCONTENT): üstünü başka pencere örtse de yalnız o pencere
+    okunur. Küçültülmüşse ya da çizim boş gelirse (bazı DirectX tam ekranları) ekrandaki yeri yakalanır; yoksa None.
+    """
+    u, g = ctypes.windll.user32, ctypes.windll.gdi32
+    if not u.IsWindow(hwnd) or u.IsIconic(hwnd):
+        return None
+    r = wt.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    width, height = r.right - r.left, r.bottom - r.top
+    if width < 8 or height < 8:
+        return None
+    screen = u.GetDC(0)
+    mem = g.CreateCompatibleDC(screen)
+    bmp = g.CreateCompatibleBitmap(screen, width, height)
+    old = g.SelectObject(mem, bmp)
+    try:
+        ok = u.PrintWindow(hwnd, mem, 2)
+        info = (ctypes.c_uint32 * 10)(40, width, (-height) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+        buf = ctypes.create_string_buffer(width * height * 4)
+        lines = g.GetDIBits(mem, bmp, 0, height, buf, info, 0) if ok else 0
+    finally:
+        g.SelectObject(mem, old)
+        g.DeleteObject(bmp)
+        g.DeleteDC(mem)
+        u.ReleaseDC(0, screen)
+    if lines == height:
+        import numpy as np
+        px = np.frombuffer(buf.raw, np.uint8).reshape(height, width, 4).copy()
+        if px[::8, ::8, :3].max() > 12:                      # boş (siyah) çizim değil
+            px[..., 3] = 255                                   # PrintWindow alfayı 0 bırakabilir; OCR saydam sanmasın
+            return Shot(px.tobytes(), width, height, r.left, r.top)
+    return capture(r.left, r.top, width, height)
 
 
 def signature_diff(a: Optional[bytes], b: Optional[bytes]) -> float:
@@ -273,6 +311,50 @@ def _drop_cut_lines(lines: List[OcrLine], height: float) -> List[OcrLine]:
     return kept
 
 
+def _sentence_like(text: str) -> bool:
+    """Menü düğmesi değil, okunacak bir cümle mi: en az üç kelime ya da noktalama ile biten uzunca bir yazı."""
+    words = re.findall(r"[^\W\d_]{2,}", text)
+    ends = text.rstrip()[-1:] in ".!?…\"'"
+    if not ends and len(words) >= 3 and all(w[0].isupper() for w in words):
+        return False                     # "Back History Skip Auto Save": hızlı menü
+    return len(words) >= 3 or (len(words) >= 2 and ends)
+
+
+def find_subtitle_area(lines: List[OcrLine], width: int, height: int) -> Optional[Tuple[int, int, int, int]]:
+    """
+    Tüm pencerenin OCR satırlarından altyazı / diyalog kutusunu seçer: alt yarıda, cümle gibi okunan, dikeyde
+    birbirine yakın satır öbeklerinden en çok yazı taşıyan (aşağıda olan öne geçer). Sonraki satırlar daha uzun ya da
+    bir satır fazla olabileceği için alan pay bırakılarak genişletilir. (x, y, genişlik, yükseklik) ya da None.
+    """
+    picked = sorted((l for l in lines if l.y + l.h / 2 > height * 0.45 and _sentence_like(l.text)), key=lambda l: l.y)
+    groups: List[List[OcrLine]] = []
+    for line in picked:
+        if groups:
+            last = groups[-1]
+            gx0, gx1 = min(l.x for l in last), max(l.x + l.w for l in last)
+            bottom = max(l.y + l.h for l in last)
+            if line.y - bottom < 1.6 * max(line.h, last[-1].h) and line.x < gx1 and line.x + line.w > gx0:
+                last.append(line)
+                continue
+        groups.append([line])
+    if not groups:
+        return None
+    best = max(groups, key=lambda g: sum(len(l.text) for l in g) * (0.5 + (g[-1].y + g[-1].h) / height))
+    x0, x1 = min(l.x for l in best), max(l.x + l.w for l in best)
+    y0, y1 = min(l.y for l in best), max(l.y + l.h for l in best)
+    lh = sorted(l.h for l in best)[len(best) // 2]
+    if abs((x0 + x1) / 2 - width / 2) < width * 0.08:        # ortalanmış altyazı: iki yana genişler
+        half = max((x1 - x0) / 2 + 2 * lh, width * 0.36)
+        x0, x1 = width / 2 - half, width / 2 + half
+    else:                                                    # sola dayalı diyalog kutusu: sağa doğru uzar
+        x0, x1 = x0 - 1.5 * lh, max(x1 + 2 * lh, x0 + width * 0.6)
+    y0, y1 = y0 - 1.5 * lh, y1 + 1.5 * lh
+    if y1 - y0 < 4 * lh:
+        y1 = y0 + 4 * lh
+    x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(width, int(x1)), min(height, int(y1))
+    return x0, y0, x1 - x0, y1 - y0
+
+
 OCR = OcrEngineWrapper()
 
 
@@ -316,18 +398,55 @@ class Win32Windows:
         self.u.GetWindowRect(hwnd, ctypes.byref(r))
         return r.left, r.top, r.right, r.bottom
 
+    def title(self, hwnd: int) -> str:
+        buf = ctypes.create_unicode_buffer(256)
+        self.u.GetWindowTextW(hwnd, buf, 256)
+        return buf.value
+
+    def top_level(self) -> List[int]:
+        """Görünen, başlıklı, araç penceresi ya da gizlenmiş (cloaked) olmayan üst düzey pencereler, öndekinden başlayarak."""
+        out: List[int] = []
+        dwm = ctypes.windll.dwmapi
+        proc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+        def each(hwnd, _):
+            cloaked = wt.DWORD()
+            dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)          # DWMWA_CLOAKED
+            if (self.u.IsWindowVisible(hwnd) and not cloaked.value and self.u.GetWindowTextLengthW(hwnd)
+                    and not self.u.GetWindowLongW(hwnd, -20) & 0x80):                 # WS_EX_TOOLWINDOW
+                out.append(int(hwnd))
+            return True
+        self.u.EnumWindows(proc(each), 0)
+        return out
+
+
+def list_windows(api: Optional[object] = None, own_pid: Optional[int] = None) -> List[Dict[str, object]]:
+    """Okunabilecek pencereler (Capri'ninkiler, küçük ve küçültülmüş olanlar hariç): {hwnd, title, width, height}."""
+    import os
+    api = api or Win32Windows()
+    own = own_pid if own_pid is not None else os.getpid()
+    out = []
+    for hwnd in api.top_level():
+        if api.pid(hwnd) == own or api.minimized(hwnd):
+            continue
+        left, top, right, bottom = api.rect(hwnd)
+        if right - left >= 320 and bottom - top >= 200:
+            out.append({"hwnd": hwnd, "title": api.title(hwnd), "width": right - left, "height": bottom - top})
+    return out
+
 
 class WindowAnchor:
     """Sabitlenen alanın altındaki oyun penceresi. Pencere taşınınca alan da aynı miktarda kayar; küçültülmüşken
     izleme bekler; pencere kapanınca alan son yerinde kalır. Capri'nin kendi pencereleri ve masaüstü sayılmaz."""
 
-    def __init__(self, rect: Tuple[int, int, int, int], api: Optional[object] = None, own_pid: Optional[int] = None):
+    def __init__(self, rect: Tuple[int, int, int, int], api: Optional[object] = None, own_pid: Optional[int] = None,
+                 hwnd: Optional[int] = None):
         import os
         self.api = api or Win32Windows()
         left, top, width, height = rect
         self.size = (width, height)
         self.hwnd: Optional[int] = None
-        hwnd = self.api.window_at(left + width // 2, top + height // 2)
+        hwnd = hwnd or self.api.window_at(left + width // 2, top + height // 2)
         if hwnd and self.api.pid(hwnd) != (own_pid if own_pid is not None else os.getpid()):
             wl, wt_, _r, _b = self.api.rect(hwnd)
             self.hwnd, self.offset = hwnd, (left - wl, top - wt_)
@@ -353,14 +472,16 @@ class RegionWatcher:
 
     def __init__(self, rect: Tuple[int, int, int, int], source_lang: str,
                  on_text: Callable[[str, float], None], on_state: Callable[[str], None] = lambda s: None,
-                 interval: float = 0.35, follow_window: bool = True, anchor: Optional[WindowAnchor] = None):
+                 interval: float = 0.35, follow_window: bool = True, anchor: Optional[WindowAnchor] = None,
+                 hwnd: Optional[int] = None):
         self.rect = rect
+        self.hwnd = hwnd                  # verilirse alan bu pencerenin kendi görüntüsünden kırpılır
         self.source_lang = source_lang
         self.on_text = on_text
         self.on_state = on_state
         self.interval = max(0.15, interval)
         self.paused = False
-        self.anchor = anchor or (WindowAnchor(rect) if follow_window else None)
+        self.anchor = anchor or (WindowAnchor(rect, hwnd=hwnd) if follow_window or hwnd else None)
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True, name="ocr-watch")
 
@@ -373,6 +494,14 @@ class RegionWatcher:
     @property
     def running(self) -> bool:
         return self._thread.is_alive() and not self._stop.is_set()
+
+    def _grab(self, left: int, top: int, width: int, height: int) -> Shot:
+        if self.hwnd:
+            win = capture_window(self.hwnd)
+            if win is not None:
+                x0, y0 = max(0, left - win.left), max(0, top - win.top)
+                return win.crop(x0, y0, min(win.width, x0 + width), min(win.height, y0 + height))
+        return capture(left, top, width, height)
 
     def _loop(self) -> None:
         last_sig: Optional[bytes] = None
@@ -395,7 +524,7 @@ class RegionWatcher:
                         left, top, width, height = moved
                         last_sig, pending_sig, unstable = None, None, 0
                         self.on_state("moved:%d,%d,%d,%d" % moved)
-                shot = capture(left, top, width, height)
+                shot = self._grab(left, top, width, height)
                 sig = shot.signature()
                 changed = signature_diff(sig, last_sig) > CHANGE_THRESHOLD
                 if changed:

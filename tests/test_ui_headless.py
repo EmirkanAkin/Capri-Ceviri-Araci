@@ -67,7 +67,8 @@ def ui(tmp_path, monkeypatch):
     monkeypatch.setattr(secrets_store, "PREFIX", "CapriTest/")      # kullanıcının gerçek anahtarları okunmaz
     bridge = make_bridge(tmp_path, monkeypatch)
     rec = {"get_state": bridge.get_state(), "model_status": bridge.model_status(), "ocr_status": bridge.ocr_status(),
-           "glossary_load": bridge.glossary_load("general"), "list_backups": [], "editor_sources": []}
+           "glossary_load": bridge.glossary_load("general"), "list_backups": [], "editor_sources": [],
+           "ocr_windows": {"windows": [{"hwnd": 5, "title": "Demo Game", "width": 1920, "height": 1080}], "selected": 5}}
     port = _free_port()
     profile = tmp_path / "edge"
     proc = subprocess.Popen([str(EDGE), "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",

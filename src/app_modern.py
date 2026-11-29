@@ -909,6 +909,7 @@ class CapriBridge:
         self._ocr_selecting = False
         self._ocr_restore_main = False
         self._ocr_last_rect: Optional[Tuple[int, int, int, int]] = None
+        self._ocr_hwnd: Optional[int] = None       # Ekran çevirisi sayfasında seçilen oyun penceresi
         self._ocr_anchor: Dict[str, Any] = {}
         self._ocr_cache: "collections.OrderedDict[Tuple[str, str, str], str]" = collections.OrderedDict()
         self._ocr_history: "collections.deque[Dict[str, Any]]" = collections.deque(maxlen=50)   # yalnızca bellekte
@@ -4460,6 +4461,59 @@ class CapriBridge:
             except Exception:
                 pass
 
+    def ocr_windows(self) -> Dict[str, Any]:
+        """Seçilebilecek pencereler ve şu an seçili olan (pencere kapandıysa seçim düşer)."""
+        from ocr import list_windows
+        try:
+            found = list_windows()
+        except Exception as exc:
+            self._log(f"Pencere listesi alınamadı: {exc}")
+            found = []
+        if self._ocr_hwnd not in {w["hwnd"] for w in found}:
+            self._ocr_hwnd = None
+        return {"windows": found, "selected": self._ocr_hwnd or 0}
+
+    def ocr_set_window(self, hwnd: int = 0) -> bool:
+        self._ocr_hwnd = int(hwnd or 0) or None
+        return True
+
+    def _ocr_target(self, rect: Tuple[int, int, int, int]) -> Optional[int]:
+        """Seçili oyun penceresi alanı içeriyorsa onun tanıtıcısı: alan yalnız o pencerenin görüntüsünden okunur."""
+        from ocr import Win32Windows
+        if not self._ocr_hwnd:
+            return None
+        api = Win32Windows()
+        if not api.alive(self._ocr_hwnd):
+            self._ocr_hwnd = None
+            return None
+        left, top, right, bottom = api.rect(self._ocr_hwnd)
+        cx, cy = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
+        return self._ocr_hwnd if left <= cx < right and top <= cy < bottom else None
+
+    def ocr_auto_region(self, hwnd: int = 0) -> Dict[str, Any]:
+        """Seçilen oyun penceresinde altyazıyı / diyalog kutusunu bulur ve o alanı canlı izlemeye sabitler."""
+        from ocr import OCR, capture_window, find_subtitle_area
+        hwnd = int(hwnd or self._ocr_hwnd or 0)
+        if not hwnd:
+            return {"ok": False, "error": self._tr("Önce oyun penceresini seç.")}
+        ok, msg = OCR.available()
+        if not ok:
+            return {"ok": False, "error": msg}
+        try:
+            shot = capture_window(hwnd)
+            if shot is None:
+                return {"ok": False, "error": self._tr("Pencere okunamadı; küçültülmüş ya da kapanmış olabilir.")}
+            area = find_subtitle_area(OCR.recognize(shot, self._settings["source"]).lines, shot.width, shot.height)
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        if not area:
+            return {"ok": False, "error": self._tr("Pencerede altyazı bulunamadı. Oyunda bir konuşma ekrandayken yeniden dene.")}
+        rect = (shot.left + area[0], shot.top + area[1], area[2], area[3])
+        self._ocr_hwnd = hwnd
+        self._ocr_last_rect = rect
+        self._ocr_start_pin(rect)
+        return {"ok": True, "rect": list(rect)}
+
     def ocr_cancel(self) -> None:
         if self._ocr_win:
             self._ocr_win["select"].hide()
@@ -4597,7 +4651,8 @@ class CapriBridge:
         self._place("pin", width, 96)
         win.show()
         self._pin_watcher = RegionWatcher(rect, self._settings["source"], self._pin_on_text, self._pin_on_state,
-                                          interval=int(self._settings.get("ocr_interval", 350)) / 1000)
+                                          interval=int(self._settings.get("ocr_interval", 350)) / 1000,
+                                          hwnd=self._ocr_target(rect))
         self._pin_watcher.start()
         self._notify("Canlı ekran çevirisi açık", f"{rect[2]}×{rect[3]} piksellik alan izleniyor. "
                      f"Kapatmak için {self._settings['pin_hotkey']} veya penceredeki ✕.", "info", "scan")
