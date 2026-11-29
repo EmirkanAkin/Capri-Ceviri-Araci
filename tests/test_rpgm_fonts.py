@@ -2,6 +2,7 @@
 yedekten gelir; yedekten geri dönünce her şey eski hâline döner."""
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,6 +50,34 @@ def test_mv_missing_letters_get_unicode_range_fallback(tmp_path):
     assert rpgm_fonts.status(info)["fixed"] and not rpgm_fonts.needs_fix(info)
     assert not rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)   # ikinci kez eklenmez
     assert css.count(rpgm_fonts.MARK) == 1
+
+
+def test_mv_every_font_family_gets_its_own_fallback(tmp_path):
+    """Karaktere göre ayrı font kullanan oyunlar: yalnız GameFont'a eklenirse diğer ailelerde ı, ğ, ş boş görünüyordu.
+    .woff2 okunamaz (eskiden bütün harfleri eksik sanıyordu): o ailede bütün Türkçe harfler yedekten gelir."""
+    info = _mv(tmp_path, LACKS)
+    fonts = info.data_dir.parent / "fonts"
+    shutil.copy(HAS, fonts / "en.ttf")
+    shutil.copy(LACKS, fonts / "hero.ttf")
+    (fonts / "speaker.woff2").write_bytes(b"wOF2" + bytes(60))
+    css_path = fonts / "gamefont.css"
+    css_path.write_text(css_path.read_text(encoding="utf-8") + (
+        "@font-face {\n  font-family: SpeakerFont;\n  /*src: url('old.ttf');*/\n  src: url('speaker.woff2') format('woff2');\n}\n"
+        "@font-face { font-family: 'HeroFont'; src: url(hero.ttf); }\n"
+        "@font-face {\n  font-family: EnFont;\n  src: url('en.ttf');\n}\n"), encoding="utf-8")
+    # Eski sürümün yalnız GameFont'a eklediği bölüm: yeniden uygulanınca güncellenmeli
+    css_path.write_text(css_path.read_text(encoding="utf-8") + f"\n{rpgm_fonts.MARK}\n@font-face {{\n    font-family: GameFont;\n"
+                        f'    src: url("{rpgm_fonts.FALLBACK_FILE}");\n    unicode-range: U+0131;\n}}\n', encoding="utf-8")
+    assert rpgm_fonts.needs_fix(info), "eski bölüm diğer aileleri kapsamıyor"
+    assert rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
+    css = css_path.read_text(encoding="utf-8")
+    capri = css.split(rpgm_fonts.MARK)[1]
+    assert css.count(rpgm_fonts.MARK) == 1 and "src: url('speaker.woff2')" in css
+    assert {"GameFont", "SpeakerFont", "HeroFont"} <= set(re.findall(r"font-family: (\w+);", capri))
+    assert "EnFont" not in capri, "Türkçe harfleri olan fonta dokunulmaz"
+    speaker = capri.split("font-family: SpeakerFont;")[1].split("}")[0]
+    assert "U+00E7" in speaker and "U+0131" in speaker                 # okunamayan font: bütün Türkçe harfler
+    assert rpgm_fonts.status(info)["fixed"] and not rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
 
 
 def test_mv_fix_is_undone_by_backup_restore(tmp_path):

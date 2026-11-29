@@ -12,6 +12,11 @@
   bölünüyordu: 40 satır yaklaşık 8,5 dakikada çevrilmeden geçiyor, çeviri donmuş görünüyordu. Artık reddedilen anahtar
   ilk hatada bırakılıyor, günlüğe bir kez yazılıyor ve iş diğer anahtarlarla sürüyor; hiçbiri çalışmıyorsa çeviri
   "API anahtarı kabul edilmedi" uyarısıyla hemen duruyor.
+- **RPG Maker MV: yedek font her yazı tipine.** Karaktere göre ayrı font kullanan oyunlarda yedek font yalnız
+  "GameFont"a ekleniyordu; diğer fontlarla yazılan konuşmalarda ı, ğ, ş boş ya da yanlış görünüyordu. Artık eksik
+  harfi olan her font ailesine ekleniyor (önceki sürümle yamalanmış oyunlarda da bir sonraki çeviride güncelleniyor).
+  .woff / .woff2 fontlar okunamadığı için eskiden bütün harfleri eksik sayılıyordu; artık bunlarda bütün Türkçe
+  harfler yedekten geliyor.
 - **Durdur hemen durduruyor:** Gemini çevirisinde "Durdur" artık yanıt bekleyen partinin bitmesini beklemiyor;
   çevrilenler kaydedilip çeviri bir saniye içinde duruyor.
 - **Paralel Gemini çevirisi ortak kuyrukla:** Partiler işçilere baştan bölünmüyor; işini bitiren işçi yavaş kalanın

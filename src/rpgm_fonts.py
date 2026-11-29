@@ -1,8 +1,9 @@
 """RPG Maker MV / MZ: oyunun fontunda olmayan harfler (ğ, ş, ı, İ…) için yedek font.
 
-MV: Oyun metni `fonts/gamefont.css`'teki "GameFont" ile çizilir ve yedek font listesi yoktur. Capri aynı ada ikinci bir
-@font-face ekler; bu yalnızca Türkçe harfleri kapsar (unicode-range) ve açık lisanslı Noto Sans'ı (OFL) kullanır.
-Oyunun kendi fontu her şeyde aynen kalır, yalnızca eksik harfler yedekten gelir.
+MV: Oyun metni `fonts/gamefont.css`'teki fontlarla çizilir ("GameFont"; bazı oyunlar karaktere göre başka aileler de
+tanımlar) ve yedek font listesi yoktur. Capri eksik harfi olan her aileye aynı adla ikinci bir @font-face ekler; bu
+yalnızca o harfleri kapsar (unicode-range) ve açık lisanslı Noto Sans'ı (OFL) kullanır. Oyunun kendi fontu her şeyde
+aynen kalır, yalnızca eksik harfler yedekten gelir. Okunamayan biçimlerde (.woff / .woff2) bütün Türkçe harfler kapsanır.
 MZ: `System.json` → `advanced.fallbackFonts` tarayıcının yedek font listesidir; boşsa "Verdana, sans-serif" yazılır.
 """
 from __future__ import annotations
@@ -29,22 +30,65 @@ def fonts_dir(info: Any) -> Path:
     return Path(info.data_dir).parent / "fonts"
 
 
+_FACE = re.compile(r"@font-face\s*\{([^}]*)\}", re.S)
+_FAMILY = re.compile(r"""font-family\s*:\s*["']?([^;"']+?)["']?\s*(?:;|$)""")
+_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+
+
 def _css_font_files(css: str) -> List[str]:
-    return [m.group(1) for m in re.finditer(r"""url\(\s*["']?([^"')]+?)["']?\s*\)""", css)]
+    return [m.group(1) for m in re.finditer(r"""url\(\s*["']?([^"')]+?)["']?\s*\)""", _COMMENT.sub("", css))]
+
+
+def _families(css: str) -> Dict[str, List[str]]:
+    """Oyunun kendi @font-face aileleri ve dosyaları (Capri'nin eklediği bölüm ve yorumdaki src'ler hariç)."""
+    out: Dict[str, List[str]] = {}
+    for m in _FACE.finditer(css.split(MARK)[0]):
+        body = _COMMENT.sub("", m.group(1))
+        family = _FAMILY.search(body)
+        if family:
+            out.setdefault(family.group(1).strip(), []).extend(_css_font_files(body))
+    return out
+
+
+def _covered(css: str) -> set:
+    """Capri'nin yedek kuralı eklediği aileler."""
+    return {f.group(1).strip() for f in _FAMILY.finditer(css.split(MARK, 1)[1])} if MARK in css else set()
 
 
 def _missing_in(paths: List[Path], chars: str) -> Tuple[List[str], bool]:
-    """(eksik harfler, okunamadı mı). Birden fazla font varsa hepsinde eksik olanlar."""
+    """(eksik harfler, okunamadı mı). Birden fazla dosya aynı aileye aitse hepsinde eksik olanlar.
+    .woff / .woff2 sıkıştırılmış olduğu için harf tablosu okunamaz: karar verilmez (eskiden hepsi eksik sanılıyordu)."""
     missing = None
     for path in paths:
         if not path.is_file():
             continue
+        with open(path, "rb") as handle:
+            if handle.read(4) in (b"wOFF", b"wOF2"):
+                return [], True
         result = FontChecker.check_turkish_support(path, chars)
         if result["error"]:
-            return [], True                     # .woff gibi okunamayan biçim: karar verilmez
+            return [], True
         current = set(result["missing_chars"])
         missing = current if missing is None else missing & current
     return sorted(missing or []), missing is None
+
+
+def _mv_needs(info: Any, css: str, chars: str) -> Tuple[Dict[str, str], List[str], bool]:
+    """({aile: yedekten gelecek harfler}, okunan fontlarda eksik harfler, hiçbir font okunamadı mı)."""
+    need: Dict[str, str] = {}
+    seen: set = set()
+    readable = False
+    for family, files in _families(css).items():
+        missing, unknown = _missing_in([fonts_dir(info) / f for f in files if f != FALLBACK_FILE], chars)
+        if unknown:
+            need[family] = chars
+        elif missing:
+            readable = True
+            need[family] = "".join(missing)
+            seen.update(missing)
+        else:
+            readable = True
+    return need, sorted(seen), not readable
 
 
 def status(info: Any, chars: str = TURKISH) -> Dict[str, Any]:
@@ -57,10 +101,12 @@ def status(info: Any, chars: str = TURKISH) -> Dict[str, Any]:
             out["unknown"] = True
             return out
         css = css_path.read_text(encoding="utf-8", errors="replace")
-        out["fixed"] = MARK in css
-        files = [f for f in _css_font_files(css) if f != FALLBACK_FILE]
+        files = [f for f in _css_font_files(css.split(MARK)[0]) if f != FALLBACK_FILE]
         out["font"] = files[0] if files else ""
-        out["missing"], out["unknown"] = _missing_in([fonts_dir(info) / f for f in files], chars)
+        need, out["missing"], out["unknown"] = _mv_needs(info, css, chars)
+        if out["unknown"] and need:
+            out["missing"] = sorted(set(chars))           # okunamayan fontlarda Türkçe harfler yedekten gelir
+        out["fixed"] = bool(need) and set(need) <= _covered(css)
     elif engine == "mz":
         system = Path(info.data_dir) / "System.json"
         try:
@@ -96,15 +142,18 @@ def apply_fix(info: Any, log: LogFn = print, download: Callable[[Path], None] | 
     if info.engine_type == "mv":
         css_path = fonts_dir(info) / "gamefont.css"
         css = css_path.read_text(encoding="utf-8", errors="replace")
-        if MARK in css:
+        need, _missing, _unknown = _mv_needs(info, css, chars)
+        if not need or set(need) <= _covered(css):
             return False
         font = fonts_dir(info) / FALLBACK_FILE
         if not font.is_file():
             (download or download_noto)(font)
-        css = css.rstrip() + (f"\n\n{MARK}\n@font-face {{\n    font-family: GameFont;\n    src: url(\"{FALLBACK_FILE}\");\n"
-                              f"    unicode-range: {_unicode_range(chars)};\n}}\n")
-        css_path.write_text(css, encoding="utf-8")
-        log(f"Oyunun fontunda olmayan harfler için yedek font eklendi (Noto Sans → fonts/{FALLBACK_FILE}).")
+        # Capri bölümü her seferinde baştan yazılır: eski sürümün yalnız GameFont'a eklediği kural da güncellenir
+        rules = "".join(f"@font-face {{\n    font-family: {family};\n    src: url(\"{FALLBACK_FILE}\");\n"
+                        f"    unicode-range: {_unicode_range(letters)};\n}}\n" for family, letters in need.items())
+        css_path.write_text(css.split(MARK)[0].rstrip() + f"\n\n{MARK}\n{rules}", encoding="utf-8")
+        log(f"Oyunun fontlarında olmayan harfler için yedek font eklendi (Noto Sans → fonts/{FALLBACK_FILE}; "
+            f"{', '.join(need)}).")
         return True
     if info.engine_type == "mz":
         system = Path(info.data_dir) / "System.json"
