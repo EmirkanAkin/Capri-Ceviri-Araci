@@ -317,6 +317,8 @@ def translate_texts_unreal(
 
     missing = [s for s in unique_sources if s not in cache]
     log(f"Toplam benzersiz: {len(unique_sources)} | Önbellekte: {len(unique_sources) - len(missing)} | Çevrilecek: {len(missing)}")
+    import translation_plan
+    missing = translation_plan.prepare(missing, unique_sources, cache, cache_path, log)
 
     if not missing:
         log("Tüm metinler önbellekte mevcut, yeni çeviri gerekmiyor.")

@@ -253,6 +253,8 @@ function heroActive(p) {
   const folder = `<button class="ghost" data-action="open-game">${icon("folder")}Oyun klasörü</button>`;
   const play = `<button class="ghost" data-action="play-game">${icon("play")}Oyna</button>`;
   const reanalyze = `<button class="ghost" data-action="analyze">${icon("scan")}Yeniden analiz</button>`;
+  // Büyük oyunlarda önce küçük bir parça: oyunda bakılır, beğenilirse "Kaldığı yerden devam et"
+  const trial = `<button class="ghost" data-action="translate-trial" title="Önce ilk satırları çevirip oyunda bak; beğenirsen kalanını çevir">${icon("play")}İlk ${fmt(TRIAL_LINES)} satırı dene</button>`;
   const bx = S.analysis && S.analysis.bepinex;
   const bepinex = !bx || !bx.needed ? ""
     : !bx.installed ? `<button class="ghost" data-action="bepinex-install">${icon("download")}BepInEx kur</button>`
@@ -302,7 +304,7 @@ function heroActive(p) {
     : est && est.lines && !est.pending ? "Tüm satırlar önbellekte hazır; çeviri birkaç saniyede biter, API harcanmaz."
     : "Tek tıkla çevir; istediğin an durdur, düzelt ya da orijinal dosyalarına dön.";
   return { tag: p.status === "restored" ? "Orijinal dosyalar" : "Çeviriye hazır", tone: "", desc,
-    actions: `<button class="cta" data-action="translate">${icon("play")}Çeviriyi başlat</button>${bepinex}${reanalyze}${editor}${play}${restore}` };
+    actions: `<button class="cta" data-action="translate">${icon("play")}Çeviriyi başlat</button>${est && est.pending > TRIAL_LINES * 2 ? trial : ""}${bepinex}${reanalyze}${editor}${play}${restore}` };
 }
 
 const STEPS = [["backup", "Yedek"], ["prepare", "Hazırlık"], ["translate", "Çeviri"], ["write", "Yazma"]];
@@ -430,6 +432,7 @@ function syncSettingsUi() {
   $("#notifyToggle").checked = S.settings.notify !== false;
   $("#memoryToggle").checked = S.settings.memory !== false;
   $("#namesToggle").checked = S.settings.auto_names !== false;
+  $("#hybridToggle").checked = !!S.settings.hybrid;
   const p = PROVIDERS.find((x) => x.id === S.settings.model);
   const [st] = providerStatus(S.settings.model);
   $("#modelHint").textContent = p ? `${p.tag} · ${st}` : "";
@@ -588,10 +591,11 @@ const openProject = async (path) => {
 };
 const pickFolder = async () => selectProject(await call("pick_folder"));
 /* Düğme anında tepki verir; arka plandan gelen olaylar durumu doğrular. */
-async function startTranslate() {
+const TRIAL_LINES = 300;
+async function startTranslate(trial = 0) {
   Object.assign(S, { busy: true, busyLabel: "Çeviri", taskStart: Date.now(), taskError: null, stage: null, progress: null });
   renderHero(); renderEngineCard();
-  if ((await call("translate")) !== true) { S.busy = false; S.busyLabel = ""; renderHero(); renderEngineCard(); }
+  if ((await call("translate", trial)) !== true) { S.busy = false; S.busyLabel = ""; renderHero(); renderEngineCard(); }
 }
 
 /* ── Toplu çeviri ──────────────────────────────────────────────────── */
@@ -1585,6 +1589,7 @@ document.addEventListener("click", async (ev) => {
       for (const g of [...((S.scan && S.scan.found) || [])]) { const p = await call("scan_add", g.path); if (p) upsertProject(p); }
       break;
     case "translate": startTranslate(); break;
+    case "translate-trial": startTranslate(TRIAL_LINES); break;
     case "cancel": S.cancelling = true; renderHero(); call("cancel"); break;
     case "show-log": S.drawerTab = "log"; toggleDrawer(true); renderDrawer(); break;
     case "open-game": { const a = activeProject(); if (a) call("open_path", a.path); break; }
@@ -1859,6 +1864,7 @@ $("#soundToggle").addEventListener("change", (e) => updateSettings({ sound: e.ta
 $("#notifyToggle").addEventListener("change", (e) => updateSettings({ notify: e.target.checked }));
 $("#memoryToggle").addEventListener("change", (e) => updateSettings({ memory: e.target.checked }));
 $("#namesToggle").addEventListener("change", (e) => updateSettings({ auto_names: e.target.checked }));
+$("#hybridToggle").addEventListener("change", (e) => updateSettings({ hybrid: e.target.checked }));
 $("#ocrSpeakToggle").addEventListener("change", (e) => updateSettings({ ocr_speak: e.target.checked }));
 $("#updateBtn").addEventListener("click", () => openUpdate(!(S.update && S.update.available)));
 /* Açılır menüler (Editör'deki dışa / içe aktar): düğmeyle açılır, dışarı ya da bir seçeneğe tıklayınca kapanır */

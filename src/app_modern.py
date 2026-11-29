@@ -42,6 +42,7 @@ from progress import LiveEta, SpeedStore, estimate, estimate_cost, format_durati
 from languages import renpy_language_name
 from fileio import atomic_write_text
 import text_fit
+import translation_plan
 import cloud_providers
 from user_errors import describe_error
 
@@ -90,6 +91,7 @@ DEFAULT_SETTINGS = {
     "update_repo": "", "update_check": True, "ocr_speak": False, "tour_done": False, "game_tour_done": False, "tours_seen": [],
     "scan_on_start": True, "renpy_compile_check": True, "scan_folders": [], "scan_dismissed": [], "sound": True, "notify": True, "memory": True, "ui_language": None,
     "auto_names": True,        # ilk çeviride karakter adlarını tarayıp oyuna özel sözlüğe ekle
+    "hybrid": False,           # karma motor: bulut seçiliyken kısa satırlar indirilmiş OPUS-MT / NLLB ile
     "local_model": None,       # dahili yerel model (local_llm.CATALOG kimliği); None: ekran kartına göre önerilen
 }
 # Güncelleme penceresinde ve GitHub sürüm notunda gösterilir; ayrıntılar CHANGELOG.md'de. Her sürümde yenilenmeli:
@@ -2218,10 +2220,36 @@ class CapriBridge:
                                 "sayfasından modeli yeniden indir, ortam da kurulur.")
             prov.release_offline_engines()  # Önizleme modelini VRAM'den boşalt
 
-    def translate(self) -> bool:
-        return self._run_task("Çeviri", self._translate_game)
+    def translate(self, trial: int = 0) -> bool:
+        """trial > 0: deneme çevirisi (yalnızca ilk `trial` yeni satır modele gider; kalanı sonraki çeviride)."""
+        return self._run_task("Çeviri", lambda: self._translate_game(trial=max(0, int(trial or 0))))
 
-    def _translate_game(self) -> None:
+    def _short_translator(self) -> Optional[Callable[[List[str]], Dict[str, str]]]:
+        """Karma motor: bulut motoru seçiliyken kısa satırlar için indirilmiş yerel model (OPUS-MT, yoksa NLLB)."""
+        s = self._settings
+        if not s.get("hybrid") or s["model"] in ("local", "ollama", "opus", "nllb"):
+            return None
+        from engine_common import TranslationEngine
+        source = "en" if s["source"] == "auto" else s["source"]
+        for kind in ("opus", "nllb"):
+            if kind == "opus" and (s["target"] != "tr" or source != "en"):
+                continue
+            status = prov.get_offline_model_status(kind)
+            runtime = gpu_runtime.ct2_ready() if status.get("backend") == "ct2" else gpu_runtime.ready()
+            if not (status.get("is_ready") and runtime):
+                continue
+
+            def run(lines: List[str], kind: str = kind) -> Dict[str, str]:
+                engine = TranslationEngine(model_dir=prov.offline_model_dir(kind), model_kind=kind, log=self._log,
+                                           source_lang=source, target_lang=s["target"])
+                try:
+                    return engine.translate_batch(lines)
+                finally:
+                    engine.unload_model()
+            return run
+        return None
+
+    def _translate_game(self, trial: int = 0) -> None:
         """Seçili oyunu çevirir (görev iş parçacığında; toplu çeviri de bunu kullanır)."""
         game = self._require_game()
         self._wait_for_analysis()
@@ -2232,7 +2260,7 @@ class CapriBridge:
         analysis = game.get("analysis")
         plan = self._estimate(game) if analysis else None
         cost = (plan or {}).get("cost") or {}
-        if s["model"] in CLOUD_MODELS and (cost.get("usd") or 0) >= COST_CONFIRM_USD and not self._ask(
+        if not trial and s["model"] in CLOUD_MODELS and (cost.get("usd") or 0) >= COST_CONFIRM_USD and not self._ask(
                 "Ücretli çeviri", f"Bu çeviri {MODEL_LABELS[s['model']]} hesabından yaklaşık {cost['usd']:.2f} $ tutabilir "
                 f"({_n(plan['pending'])} satır). Devam edilsin mi?"):
             return
@@ -2248,7 +2276,11 @@ class CapriBridge:
         failed: set = set()
         self._safely(lambda: self._auto_character_names(game))
         self._seed_memory(self._cache_path())          # başka oyunlarda çevrilmiş arayüz metinleri
-        written = getattr(self, f"_translate_{game['type']}")(game, failed)
+        translation_plan.begin(limit=trial or None, short_translate=self._short_translator())
+        try:
+            written = getattr(self, f"_translate_{game['type']}")(game, failed)
+        finally:
+            run_plan = translation_plan.end()
         took = int(time.monotonic() - started)
         self._learn_speed(game)
         cache = _read_json(self._cache_path(), {})          # bir kez okunur, üç denetim paylaşır
@@ -2269,6 +2301,19 @@ class CapriBridge:
         if failed and not written:
             raise UserError(f"{_n(len(failed))} satırın hiçbiri çevrilemedi. API anahtarını ve kotanı kontrol edip "
                             "tekrar dene.")
+        if trial and run_plan.skipped:
+            # Deneme: oyuna ilk satırlar yazıldı; kalanı "Kaldığı yerden devam et" ile (önbellek sayesinde yeniden ödenmez)
+            done = trial - (run_plan.limit or 0)
+            self._library.upsert(game["root"], status="paused", paused_done=done, paused_total=done + run_plan.skipped,
+                                 last_action="Deneme çevirisi", last_action_at=time.time())
+            self._translating = False
+            self._emit_project(game["root"])
+            message = f"{_n(done)} satır çevrildi, {_n(run_plan.skipped)} satır kaldı"
+            self._status(message, "ok")
+            self._notify("Deneme çevirisi oyuna yazıldı",
+                         f"{game['title']} · {message}. Oyunda bak; beğenirsen 'Kaldığı yerden devam et'.", "ok", "check")
+            self._ui.emit("done", {"written": written, "failed": len(failed), "took": took})
+            return
         self._library.upsert(game["root"], status="translated", translated_at=time.time(), written=written,
                              last_action="Çeviri tamamlandı", last_action_at=time.time(),
                              last_result={"written": written, "failed": len(failed), "took": took},
@@ -2600,6 +2645,7 @@ class CapriBridge:
             return not cjk_target and cache.get(src) == src and bool(foreign.search(src))
         missing = [src for src in unique if src not in translations and (src not in cache or stale(src))]
         self._log(f"Benzersiz: {_n(len(unique))} · Önbellekte: {_n(len(unique) - len(missing))} · Çevrilecek: {_n(len(missing))}")
+        missing = translation_plan.prepare(missing, unique, cache.data, cache_path, self._log)
         source = source_lang or ("en" if s["source"] == "auto" else s["source"])
         extra = self._extra_instruction() if extra is None else extra
         if missing:

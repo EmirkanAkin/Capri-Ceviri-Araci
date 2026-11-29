@@ -1220,4 +1220,12 @@ EN = {
     "Yama, çevirinin oyunda değiştirdiği dosyalardan oluşur; önce oyunu çevir.": "The patch is made of the files the translation changed in the game; translate the game first.",
     "Oyunun fontuyla · {0}": "With the game's font · {0}",
     "Yedek fontla (çeviriden sonra)": "With the fallback font (after translating)",
+    "Karma motor": "Hybrid engine",
+    "Bulut motoru seçiliyken menü ve düğme gibi kısa satırlar indirilmiş OPUS-MT / NLLB ile çevrilir; daha hızlı ve ucuz.": "With a cloud engine selected, short lines such as menus and buttons are translated with the downloaded OPUS-MT / NLLB; faster and cheaper.",
+    "İlk {0} satırı dene": "Try the first {0} lines",
+    "Önce ilk satırları çevirip oyunda bak; beğenirsen kalanını çevir": "Translate the first lines and check them in the game; if you like it, translate the rest",
+    "Deneme çevirisi": "Trial translation",
+    "Deneme çevirisi oyuna yazıldı": "Trial translation written to the game",
+    "{0} satır çevrildi, {1} satır kaldı": "{0} lines translated, {1} lines left",
+    "{0} · {1}. Oyunda bak; beğenirsen 'Kaldığı yerden devam et'.": "{0} · {1}. Check it in the game; if you like it, use 'Continue where it left off'.",
 }

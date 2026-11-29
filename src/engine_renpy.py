@@ -1429,6 +1429,9 @@ def augment_ui_string_templates(
     return {"added": len(found), "scanned": len(existing), "truncated": len(found) >= limit}
 
 
+PENDING_MARK = "  # capri:bekliyor"   # deneme çevirisinde henüz çevrilmeyen satır (sonraki çeviride çevrilir)
+
+
 def collect_empty_entries(root: Path):
     entries = []
     unparsed = []
@@ -1438,14 +1441,18 @@ def collect_empty_entries(root: Path):
         for index, line in enumerate(lines):
             if line.lstrip().startswith(("#", "old ")):
                 continue
-            target = last_literal_match(line.rstrip("\r\n"))
+            body = line.rstrip("\r\n")
+            pending = body.rstrip().endswith(PENDING_MARK.strip())
+            if pending:
+                body = body.rstrip()[: -len(PENDING_MARK.strip())].rstrip()
+            target = last_literal_match(body)
             if not target:
                 continue
             try:
                 target_value = decode_literal(target.group(1))
             except (SyntaxError, ValueError):
                 continue
-            if target_value != "":
+            if target_value != "" and not pending:
                 continue
             source = find_source_before(lines, index)
             if source is None:
@@ -2691,6 +2698,8 @@ def translate_templates(
         f"Çeviri satırı: {len(entries)} | Benzersiz: {len(unique)} | "
         f"Model bekleyen: {len(missing)}"
     )
+    import translation_plan
+    missing = translation_plan.prepare(missing, unique, cache, cache_path, log)
 
     if missing:
         selected_model = model_kind.casefold()
@@ -2753,13 +2762,19 @@ def translate_templates(
             raw = lines[index]
             ending = "\r\n" if raw.endswith("\r\n") else "\n" if raw.endswith("\n") else ""
             body = raw[: -len(ending)] if ending else raw
+            if body.rstrip().endswith(PENDING_MARK.strip()):
+                body = body.rstrip()[: -len(PENDING_MARK.strip())].rstrip()
             target = last_literal_match(body)
             if not target:
                 continue
+            # Deneme çevirisinde sıra gelmeyen satır: oyunda boş görünmesin diye kaynağı yazılır, sonraki çeviri bulsun
+            # diye işaretlenir (collect_empty_entries bekleyen sayar)
+            value, mark = (cache[source], "") if source in cache else (source, PENDING_MARK)
             lines[index] = (
                 body[: target.start()]
-                + encode_literal(cache[source])
+                + encode_literal(value)
                 + body[target.end() :]
+                + mark
                 + ending
             )
             written += 1

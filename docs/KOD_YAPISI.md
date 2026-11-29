@@ -48,6 +48,7 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF) |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma denetimi |
+| `translation_plan.py` | Çeviri planı: deneme sınırı, karma motor ve bağlam; bütün çeviri yolları modele göndermeden önce uygular |
 | `editor_tools.py` | Editör araçları: bul ve değiştir (etiketlere dokunmaz), tutarlılık grupları, TMX alışverişi |
 | `standalone_patch.py` | Capri'siz yama: değişen/eklenen dosyalar + uygulama ve geri alma betikleri (zip) |
 | `font_preview.py` | Font önizlemesi: hedef dilin örnek satırı oyunun fontuyla (ve yedek fontla) |
