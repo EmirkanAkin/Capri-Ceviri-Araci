@@ -321,7 +321,7 @@ EN = {
     "API anahtarı": "API key", "API anahtarları (her satıra bir tane)": "API keys (one per line)", "Sunucu adresi": "Server address",
     "Yerel sunucu": "Local server", "Sağlayıcı ayarları kaydedildi": "Provider settings saved", "Sağlayıcılara git": "Go to Providers",
     "{0} varsayılan motor yapıldı": "{0} set as the default engine", "Hazır · {0} anahtar": "Ready · {0} keys",
-    "Otomatik — tüm modelleri hız sırasıyla dene (önerilen)": "Auto — try every model by speed (recommended)",
+    "Otomatik (önerilen)": "Auto (recommended)",
     "Hızlı ve doğal çeviri. Birden fazla anahtar paralel kullanılır; kotası dolan modelden sonrakine geçilir.": "Fast, natural translation. Multiple keys are used in parallel; when a model hits its quota, the next one takes over.",
     "GPT modelleriyle bağlamsal, akıcı çeviri.": "Contextual, fluent translation with GPT models.",
     "Diyalog akıcılığı ve karakter tonunu korumada güçlü.": "Strong at keeping dialogue flow and character tone.",

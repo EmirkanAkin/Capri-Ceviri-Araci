@@ -1023,7 +1023,7 @@ function geminiSelect(name) {
     call("gemini_models").then((m) => { S.geminiModels = m || []; S.geminiLoading = false; if (S.provSel === "gemini") renderProviders(); });
   }
   return `<select class="input" data-field="${name}">
-    <option value="auto" ${current === "auto" ? "selected" : ""}>Otomatik — tüm modelleri hız sırasıyla dene (önerilen)</option>
+    <option value="auto" ${current === "auto" ? "selected" : ""}>Otomatik (önerilen)</option>
     ${list.map((m) => `<option value="${esc(m)}" ${m === current ? "selected" : ""}>Önce ${esc(m)}, sonra diğerleri</option>`).join("")}
   </select><div class="field-hint">${models.length ? `${models.length} uygun model bulundu. Seçilen model önce denenir; çalışmazsa diğerlerine geçilir.` : "Modeller yükleniyor…"}</div>`;
 }
