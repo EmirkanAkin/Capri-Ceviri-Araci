@@ -161,6 +161,31 @@ def test_ctrl_s_saves_editor_changes(ui):
     assert not [c for c in ui.js("__calls") if c[0] == "editor_save"], "değişiklik yoksa kaydetmez"
 
 
+def test_mascot_blinks_and_talks_only_with_its_own_frames(ui):
+    """Söz balonu açılınca ağzı açık kareyle konuşur, sonra asıl pozuna döner; karesi olmayan poz hiç değişmez."""
+    ui.js("""S.state.mascot_frames = ['selam_talk', 'selam_blink']; S.mascotLoaded = null;
+             window.__srcs = []; startTour('intro');
+             const img = document.querySelector('#tourMascot .m-img');
+             new MutationObserver(() => __srcs.push(img.getAttribute('src'))).observe(img, {attributes: true});
+             playMascotFx(document.querySelector('#tourMascot'));""")
+    time.sleep(1.4)
+    srcs = ui.js("__srcs")
+    assert "mascot/selam_talk.webp" in srcs and srcs[-1] == "mascot/selam.webp", srcs
+    assert ui.js("document.querySelector('#tourMascot').dataset.pose") == "selam"
+    ui.js("__srcs.length = 0; S.state.mascot_frames = ['selam_talk']; mascotTalk(document.querySelector('#tourMascot'))")
+    ui.js("const m = document.querySelector('#tourMascot'); setMascotPose(m, 'bak', false); mascotTalk(m)")
+    time.sleep(0.6)
+    assert set(ui.js("__srcs")) <= {"mascot/selam_talk.webp", "mascot/selam.webp", "mascot/bak.webp"}
+    assert ui.js("document.querySelector('#tourMascot .m-img').getAttribute('src')") == "mascot/bak.webp"
+    ui.js("__srcs.length = 0; S.state.mascot_frames = ['bak_blink']; window.__rnd = Math.random; Math.random = () => 0;"
+          "mascotBlinkLoop(); Math.random = __rnd")
+    time.sleep(2.8)
+    srcs = ui.js("__srcs")
+    assert "mascot/bak_blink.webp" in srcs and srcs[-1] == "mascot/bak.webp", srcs
+    ui.js("endTour()")
+    assert ui.js("__errs") == []
+
+
 def test_editor_rows_render_with_tags_and_review_marks(ui):
     """Editör satırları çizilir: oyun etiketleri vurgulanır, incelenecek satırın nedeni görünür, araç çubuğu tek satırdır."""
     ui.js("""S.editor = {model: "gemini", query: "", onlyReview: false, total: 2, dirty: {}, compare: null,

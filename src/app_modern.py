@@ -120,6 +120,12 @@ NOTO_FONTS = {"ja": NOTO.format("JP"), "zh-CN": NOTO.format("SC"), "zh-TW": NOTO
 FONT_MAGIC = (b"OTTO", b"\x00\x01\x00\x00", b"true", b"ttcf")
 
 
+def mascot_frames() -> List[str]:
+    """Maskotun ek kareleri (web/mascot/<poz>_blink.webp, <poz>_talk.webp): arayüz yalnızca bunları ister."""
+    folder = WEB_DIR / "mascot"
+    return sorted(p.stem for p in folder.glob("*.webp")
+                  if p.stem.endswith(("_blink", "_talk")) and (folder / f"{p.stem.rsplit('_', 1)[0]}.webp").is_file())
+
 
 def _file_head(path: Path, size: int = 4) -> bytes:
     try:
@@ -1311,6 +1317,7 @@ class CapriBridge:
             "provider_catalog": self._provider_catalog(),
             "models": {k: prov.get_offline_model_status(k) for k in ("opus", "nllb")},
             "whats_new": WHATS_NEW,
+            "mascot_frames": mascot_frames(),
             "ui": self._ui_payload(),
             "scan": self._scan_payload(),
             "model_labels": MODEL_LABELS,

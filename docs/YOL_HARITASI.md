@@ -10,6 +10,10 @@
 - **Kısa satır motorunu seçme:** Karma motor kısa satırlar için OPUS'u (Türkçe/İngilizce) ya da NLLB'yi kendisi
   seçiyor. Yüklü bir yerel LLM de seçilebilsin.
 
+## Maskot
+- **Kalan pozların kareleri:** Göz kırpma ve konuşma 30 pozun 6'sında var. Diğer 24 poz için de aynı çizimin göz
+  kapalı / ağız açık hâlleri `web/mascot/`'a `<poz>_blink.webp` ve `<poz>_talk.webp` olarak konunca çalışır.
+
 ## Ekran çevirisi
 - **Kıyas seti:** Ekran çevirisinin doğruluğunu ölçmek için gerçek oyun karelerinden oluşan yerel bir deneme seti.
   Kareler telifli olduğu için depoya konmaz.

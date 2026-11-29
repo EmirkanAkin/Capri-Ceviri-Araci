@@ -1,6 +1,11 @@
 # Capri — Değişim Günlüğü
 
 ## [Yayımlanmadı]
+### Maskot
+- **Göz kırpıyor ve konuşuyor:** Selam, bak, nasıl, çevirelim, dikkat ve başardık pozlarında Capri ara ara göz
+  kırpıyor, söz balonu açılınca ağzı açılıp kapanıyor. Bu altı pozun çizimi yenilendi; kareler aynı çizimden
+  üretildiği için geçişte figür kaymıyor.
+
 ### Düzeltmeler
 - **Gemini: reddedilen anahtar çeviriyi kilitlemiyor.** Google bir anahtarın projesinde ücretsiz katmanı kapatınca
   (HTTP 403 PERMISSION_DENIED) o anahtarın istekleri her model ve her turda yeniden deneniyor, parti satır satır
