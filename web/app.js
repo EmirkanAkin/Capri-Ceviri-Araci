@@ -26,8 +26,9 @@ function fmtDur(sec) {
 }
 const keyOf = (path) => String(path || "").toLowerCase();
 
-const ENGINE_FILTERS = [["all", "Tümü"], ["renpy", "Ren'Py"], ["unity", "Unity"], ["unreal", "Unreal"], ["rpgmaker", "RPG Maker"],
-  ["tyrano", "TyranoScript"], ["kirikiri", "KiriKiri"], ["godot", "Godot"], ["wolf", "WOLF RPG"]];
+// Kütüphane sekmeleri: projenin çeviri durumuna göre
+const STATUS_FILTERS = [["all", "Tümü"], ["done", "Çevrilen"], ["progress", "Devam eden"], ["new", "Çevrilmeyen"]];
+const statusGroup = (p) => p.status === "translated" ? "done" : ["paused", "translating", "error"].includes(p.status) ? "progress" : "new";
 const STATUS = {
   new: ["Yeni proje", ""], analyzed: ["Çeviriye hazır", ""], translating: ["Çevriliyor", "warn"],
   translated: ["Çevrildi", "lime"], error: ["Çeviri başarısız", "error"], restored: ["Orijinal dosyalar", ""],
@@ -512,15 +513,14 @@ function upsertProject(p) {
 
 function filtered() {
   const q = S.search.trim().toLocaleLowerCase("tr-TR");
-  return S.projects.filter((p) => (S.filter === "all" || p.engine === S.filter) &&
+  return S.projects.filter((p) => (S.filter === "all" || statusGroup(p) === S.filter) &&
     (!q || p.title.toLocaleLowerCase("tr-TR").includes(q) || keyOf(p.path).includes(q)));
 }
 
 function filtersHtml() {
-  // Yalnızca kütüphanede bulunan motorlar gösterilir (boş filtreler satırı kalabalıklaştırmasın)
-  return `<div class="filters">${ENGINE_FILTERS.map(([id, name]) => {
-    const count = id === "all" ? S.projects.length : S.projects.filter((p) => p.engine === id).length;
-    return count || S.filter === id ? `<button class="filter ${S.filter === id ? "on" : ""}" data-filter="${id}">${name}<span>${count}</span></button>` : "";
+  return `<div class="filters" role="tablist">${STATUS_FILTERS.map(([id, name]) => {
+    const count = id === "all" ? S.projects.length : S.projects.filter((p) => statusGroup(p) === id).length;
+    return `<button class="filter ${S.filter === id ? "on" : ""}" role="tab" aria-selected="${S.filter === id}" data-filter="${id}">${name}<span>${count}</span></button>`;
   }).join("")}</div>`;
 }
 
@@ -647,19 +647,24 @@ function renderScan() {
       <button class="btn" data-action="scan-dismiss" data-path="${esc(g.path)}" title="Bu öneriyi gizle">${icon("x")}</button>
       <button class="btn lime" data-action="scan-add" data-path="${esc(g.path)}">${icon("plus")}Ekle</button></div>`).join("");
   const chips = (sc.folders || []).map((f) => `<button class="chip" data-action="scan-remove-folder" data-path="${esc(f)}" title="Taramadan çıkar">${esc(f)} ${icon("x")}</button>`).join("");
-  setHtml($("#scanPanel"), `<div class="panel scan-panel">
-    <div class="panel-head"><div><div class="panel-title">Bilgisayarındaki oyunlar</div>
-      <p class="panel-desc">${sc.running ? "Taranıyor: Steam, Epic, GOG ve oyun klasörlerin…"
-        : found.length ? `${fmt(found.length)} çevrilebilir oyun bulundu.` : "Steam, Epic, GOG ve Games/Oyunlar klasörleri taranır; yalnızca okunur, hiçbir dosya değişmez."}</p></div>
-      <div class="row-actions" style="margin:0">
-        ${found.length > 1 ? `<button class="btn" data-action="scan-add-all">${icon("plus")}Tümünü ekle</button>` : ""}
-        <button class="btn" data-action="scan-folder">${icon("folder")}Klasör ekle</button>
-        <button class="btn" data-action="scan-now" ${sc.running ? "disabled" : ""}>${sc.running ? '<span class="spinner"></span>' : icon("scan")}Şimdi tara</button>
-      </div></div>
+  const open = !!S.scanOpen;
+  const text = sc.running ? "Bilgisayarındaki oyunlar taranıyor…"
+    : found.length ? `Bilgisayarında ${fmt(found.length)} çevrilebilir oyun bulundu.`
+    : "Steam, Epic, GOG ve Games/Oyunlar klasörleri taranır; yalnızca okunur, hiçbir dosya değişmez.";
+  setHtml($("#scanPanel"), `<div class="scan-bar">
+    ${sc.running ? '<span class="spinner"></span>' : icon("search")}<span class="grow">${text}</span>
+    ${found.length > 1 && open ? `<button class="btn sm" data-action="scan-add-all">${icon("plus")}Tümünü ekle</button>` : ""}
+    <button class="btn sm" data-action="scan-toggle" aria-expanded="${open}">${open ? "Gizle" : found.length ? "Göster" : "Ayarlar"}</button>
+  </div>
+  <div class="panel scan-panel ${open ? "" : "hidden"}">
+    <div class="row-actions" style="margin:0">
+      <button class="btn" data-action="scan-folder">${icon("folder")}Klasör ekle</button>
+      <button class="btn" data-action="scan-now" ${sc.running ? "disabled" : ""}>${sc.running ? '<span class="spinner"></span>' : icon("scan")}Şimdi tara</button>
+      <label class="tx-auto"><span class="switch"><input type="checkbox" id="scanAuto" ${sc.on_start ? "checked" : ""}><i></i></span>Açılışta otomatik tara</label>
+    </div>
     ${rows ? `<div class="list">${rows}</div>` : ""}
     ${found.length > 30 ? `<p class="panel-desc">…ve ${fmt(found.length - 30)} oyun daha.</p>` : ""}
     ${chips ? `<div class="chips">${chips}</div>` : ""}
-    <label class="tx-auto"><span class="switch"><input type="checkbox" id="scanAuto" ${sc.on_start ? "checked" : ""}><i></i></span>Açılışta otomatik tara</label>
   </div>`);
   const auto = $("#scanAuto");
   auto.onchange = () => { S.scan.on_start = auto.checked; updateSettings({ scan_on_start: auto.checked }); };
@@ -670,8 +675,10 @@ function renderScan() {
 async function loadEditor(reset) {
   const box = $("#editorBody");
   const active = activeProject();
-  $("#editorTitle").textContent = active ? active.title : "Çevirileri düzenle";
+  setHtml($("#edProject"), S.projects.map((p) => `<option value="${esc(p.path)}" ${p.active ? "selected" : ""}>${esc(p.title)}</option>`).join(""));
+  $("#edProject").classList.toggle("hidden", !S.projects.length);
   $("#qualityBtn").classList.toggle("hidden", !active);
+  syncEditorButtons();
   if (!active) { box.innerHTML = `<div class="empty">Editörü kullanmak için önce kütüphaneden bir proje aç.</div>`; return; }
   if (S.editor) S.editor.compare = null;     // satırlar yeniden yüklenince açık karşılaştırma kapanır
   const sources = (await call("editor_sources")) || [];
@@ -679,7 +686,7 @@ async function loadEditor(reset) {
   $("#reviewCount").textContent = reviewTotal;
   $("#reviewCount").classList.toggle("hidden", !reviewTotal);
   if (!sources.length) { box.innerHTML = `<div class="empty">Bu proje için henüz çeviri yok. Stüdyo'dan çeviriyi başlat.</div>`; return; }
-  const ed = S.editor && S.editor.path === active.path ? S.editor : { path: active.path, model: null, query: "", onlyReview: false, dirty: {} };
+  const ed = S.editor && S.editor.path === active.path ? S.editor : { path: active.path, model: null, query: "", onlyReview: false, onlyDirty: false, dirty: {} };
   if (!ed.model || !sources.some((s) => s.model === ed.model)) ed.model = (sources.find((s) => s.model === S.settings.model) || sources[0]).model;
   ed.sources = sources;
   S.editor = ed;
@@ -691,32 +698,64 @@ async function loadEditor(reset) {
   renderEditor();
 }
 
+/* Başlıktaki Kaydet / Oyuna uygula düğmeleri editörün durumunu izler */
+function syncEditorButtons() {
+  const ed = S.editor;
+  const n = ed && ed.dirty ? Object.keys(ed.dirty).length : 0;
+  const save = $("#edSave");
+  save.disabled = !n;
+  save.innerHTML = `${icon("check")}Kaydet${n ? ` (${n})` : ""}`;
+  $('[data-ed="apply"]').disabled = !ed || !activeProject() || S.busy;
+}
+
 function renderEditor() {
   const ed = S.editor;
   const dirtyCount = Object.keys(ed.dirty).length;
-  const rows = ed.items.map((it, i) => {
+  const source = ed.sources.find((x) => x.model === ed.model) || {};
+  const shown = ed.items.map((it, i) => [it, i]).filter(([it]) => !ed.onlyDirty || it.src in ed.dirty);
+  const rows = shown.map(([it, i]) => {
     const value = it.src in ed.dirty ? ed.dirty[it.src] : it.tr;
+    const why = (it.why || []).map((w) => I18N.t(w)).join(" · ");
     return `<div class="trow ${it.flag ? "flag" : ""} ${it.src in ed.dirty ? "dirty" : ""}">
-      <div class="cell-src selectable">${highlightTags(it.src)}</div>
-      <div class="cell-tr"><textarea rows="1" data-edit="${i}" spellcheck="false">${esc(value)}</textarea></div>
-      <div class="cell-act">${it.flag ? `<span title="${esc((it.why || []).map((w) => I18N.t(w)).join(" · ") || I18N.t("İncelenmeli"))}" style="color:var(--warn)">${icon("alert")}</span>` : ""}<button class="sq ed-cmp" data-cmp="${i}" title="Başka modellerle karşılaştır">${icon("swap")}</button></div>
-      ${it.flag && (it.why || []).length ? `<div class="cell-why">${esc(it.why.map((w) => I18N.t(w)).join(" · "))}</div>` : ""}
+      <span class="row-dot" aria-hidden="true"></span>
+      <div class="cell-src selectable">${highlightTags(it.src)}${it.flag ? `<div class="cell-why">${esc(why || I18N.t("İncelenmeli"))}</div>` : ""}</div>
+      <div class="cell-tr"><textarea rows="1" data-edit="${i}" spellcheck="false" aria-label="Çeviri">${esc(value)}</textarea></div>
+      <div class="cell-act"><button class="sq ed-cmp" data-cmp="${i}" title="Başka modellerle karşılaştır">${icon("swap")}</button>
+        ${it.src in ed.dirty ? `<button class="sq" data-revert="${i}" title="Değişikliği geri al">${icon("undo")}</button>` : ""}</div>
       ${ed.compare && ed.compare.i === i ? compareBox(ed.compare) : ""}</div>`;
   }).join("");
-  const reviewable = ed.items.some((it) => it.flag) || ((ed.sources.find((s) => s.model === ed.model) || {}).review > 0);
+  const tab = ed.onlyDirty ? "dirty" : ed.onlyReview ? "review" : "all";
+  const tabs = [["all", "Tümü", source.count || ed.total], ["review", "İncelenmeli", source.review || 0], ["dirty", "Düzenlenen", dirtyCount]]
+    .map(([id, label, n]) => `<button class="filter ${tab === id ? "on" : ""}" role="tab" aria-selected="${tab === id}" data-edtab="${id}">${label}<span>${fmt(n)}</span></button>`).join("");
   $("#editorBody").innerHTML = `
     <div class="toolbar ed-bar">
-      <select class="input" id="edModel">${ed.sources.map((s) => `<option value="${s.model}" ${s.model === ed.model ? "selected" : ""}>${esc(s.label)} · ${fmt(s.count)} satır</option>`).join("")}</select>
-      <input class="input grow" id="edSearch" placeholder="Kaynak veya çeviride ara" value="${esc(ed.query)}" spellcheck="false">
-      <button class="filter ${ed.onlyReview ? "on" : ""}" id="edReview">Sadece incelenecekler</button>
-      ${reviewable ? `<button class="btn" id="edFix" ${S.busy ? "disabled" : ""} title="Turuncu satırları sorunlarıyla birlikte bir sohbet modeline (Gemini, OpenAI, Claude, Ollama, yerel Gemma 4) düzelttirir">${icon("sparkle")}İncelenmelileri düzelt</button>` : ""}
-      <button class="btn" id="edSave" title="Ctrl+S" ${dirtyCount ? "" : "disabled"}>${icon("check")}Kaydet${dirtyCount ? ` (${dirtyCount})` : ""}</button>
-      <button class="btn lime" id="edApply" ${S.busy ? "disabled" : ""}>${icon("play")}Oyuna uygula</button>
+      <div class="filters" role="tablist">${tabs}</div>
+      ${tab === "review" && source.review ? `<button class="btn" id="edFix" ${S.busy ? "disabled" : ""} title="Turuncu satırları sorunlarıyla birlikte bir sohbet modeline (Gemini, OpenAI, Claude, Ollama, yerel Gemma 4) düzelttirir">${icon("sparkle")}İncelenmelileri düzelt</button>` : ""}
+      <span class="tx-spacer"></span>
+      ${ed.sources.length > 1 ? `<select class="input" id="edModel" aria-label="Çeviri motoru">${ed.sources.map((x) => `<option value="${x.model}" ${x.model === ed.model ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>` : ""}
+      <input class="input ed-search" id="edSearch" placeholder="Kaynak veya çeviride ara" value="${esc(ed.query)}" spellcheck="false">
     </div>
-    <div class="status-msg ed-count">${fmt(ed.total)} satır</div>
-    <div class="table"><div class="trow head"><div>Kaynak</div><div>Çeviri</div><div></div></div>${rows || `<div class="empty" style="margin:16px;border:0">Eşleşen satır yok.</div>`}</div>
-    ${ed.items.length < ed.total ? `<div class="more"><button class="btn" id="edMore">Daha fazla yükle (${fmt(ed.total - ed.items.length)} kaldı)</button></div>` : ""}`;
+    <div class="table ed-table"><div class="trow head"><span></span><div>Kaynak</div><div>Çeviri</div><div></div></div>${rows || `<div class="empty" style="margin:16px;border:0">Eşleşen satır yok.</div>`}
+      <div class="ed-foot"><span>${fmt(Math.min(ed.items.length, ed.total))} / ${fmt(ed.total)} satır</span>
+        ${ed.items.length < ed.total ? `<button class="btn sm" id="edMore">Daha fazla yükle (${fmt(ed.total - ed.items.length)} kaldı)</button>` : ""}</div></div>`;
   $$("#editorBody textarea").forEach(autoGrow);
+  syncEditorButtons();
+}
+
+async function saveEditor() {
+  const ed = S.editor;
+  if (!ed || !Object.keys(ed.dirty).length) return;
+  const res = await call("editor_save", ed.model, ed.dirty);
+  if (!res) return;
+  toast({ title: res.msg, tone: res.ok ? "ok" : "error" });
+  if (res.ok) { ed.dirty = {}; ed.onlyDirty = false; loadEditor(true); }
+}
+
+function applyEditor() {
+  const ed = S.editor;
+  if (!ed) return;
+  if (Object.keys(ed.dirty).length) { toast({ title: "Önce değişiklikleri kaydet", tone: "warn" }); return; }
+  call("editor_apply", ed.model);
 }
 
 /* Editör: bir satırı birkaç motorla karşılaştır, beğendiğini seç */
@@ -781,28 +820,27 @@ async function loadBackups() {
 
 function renderBackups(list) {
   const active = activeProject();
-  $("#backupsSub").textContent = active
-    ? `${active.title} için alınan yedekler. Geri yükleme, dosyaları orijinal hâline döndürür.`
-    : "Etkin projenin çeviri öncesi alınan yedekleri burada listelenir.";
+  $("#backupsSub").textContent = "Her çeviriden önce değişecek dosyalar saklanır. Geri yükleyince oyun o anki hâline döner.";
   const box = $("#backupList");
   if (!active) { box.innerHTML = `<div class="empty">Yedekleri görmek için önce kütüphaneden bir proje aç.</div>`; return; }
   if (!list || !list.length) { box.innerHTML = `<div class="empty">Bu proje için henüz yedek yok. Çeviri başlatıldığında otomatik alınır.</div>`; return; }
   const oldest = list.length - 1 - [...list].reverse().findIndex((b) => !b.archive);
-  box.innerHTML = list.map((b, i) => b.archive ? `
-    <div class="list-row">
-      <div class="list-icon">${icon("shield")}</div>
+  const total = list.reduce((a, b) => a + (b.size || 0), 0);
+  const rows = list.map((b, i) => b.archive ? `
+    <div class="bk-row">
       <div class="grow"><div class="title">Şifreli arşiv · ${esc(b.archive)} <span class="pill">Açıldı</span></div>
         <div class="sub">${esc(b.date)} · ${fmt(b.files)} dosya çıkarıldı · orijinal arşiv ${(b.size / 1048576).toFixed(1)} MB</div></div>
-      <button class="btn" data-action="open-path" data-path="${esc(b.path)}">${icon("folder")}Göster</button>
-      <button class="btn" data-action="restore-archive" ${S.busy ? "disabled" : ""}>${icon("undo")}Arşivi geri koy</button>
+      <button class="btn sm" data-action="open-path" data-path="${esc(b.path)}">${icon("folder")}Göster</button>
+      <button class="btn sm" data-action="restore-archive" ${S.busy ? "disabled" : ""}>${icon("undo")}Arşivi geri koy</button>
     </div>` : `
-    <div class="list-row">
-      <div class="list-icon">${icon("archive")}</div>
+    <div class="bk-row">
       <div class="grow"><div class="title">${esc(b.date)}${i === oldest ? ' <span class="pill lime">En eski · orijinal</span>' : ""}</div>
         <div class="sub">${esc(b.engine)} · ${fmt(b.files)} dosya · ${(b.size / 1048576).toFixed(2)} MB</div></div>
-      <button class="btn" data-action="open-path" data-path="${esc(b.path)}">${icon("folder")}Göster</button>
-      <button class="btn lime" data-action="restore" data-path="${esc(b.path)}" ${S.busy ? "disabled" : ""}>${icon("undo")}Geri yükle</button>
+      <button class="btn sm" data-action="open-path" data-path="${esc(b.path)}">${icon("folder")}Göster</button>
+      <button class="btn sm" data-action="restore" data-path="${esc(b.path)}" ${S.busy ? "disabled" : ""}>${icon("undo")}Geri yükle</button>
     </div>`).join("");
+  box.innerHTML = `<p class="bk-total">${fmt(list.length)} yedek · ${(total / 1048576).toFixed(1)} MB</p>
+    <section class="bk-group"><h3>${esc(active.title)}</h3>${rows}</section>`;
 }
 
 /* ── Sağlayıcılar ──────────────────────────────────────────────────── */
@@ -1004,24 +1042,6 @@ function llmActions(m, l, detail = false) {
     <button class="btn" data-action="llm-remove" data-id="${m.id}" ${S.busy ? "disabled" : ""}>${icon("trash")}Sil</button>`;
 }
 
-function llmCard(m, l, opts = {}) {
-  const [word, level] = llmQualityWord(m);
-  const dots = [1, 2, 3, 4].map((i) => `<i class="${i <= level ? "on" : ""}"></i>`).join("");
-  const tier = LLM_TIERS.find((t) => t[0] === m.tier);
-  return `<div class="llm-card ${opts.big ? "big" : ""}">
-    ${opts.head ? `<div class="llm-card-head">${esc(opts.head)}</div>` : ""}
-    <div class="llm-card-title">${esc(m.label)}${m.installed ? '<span class="pill ok">İndirildi</span>' : ""}</div>
-    <div class="llm-card-desc">${esc(m.short || m.use)}</div>
-    ${opts.reason ? `<div class="llm-card-reason">${icon("check")}${esc(opts.reason)}</div>` : ""}
-    <div class="llm-card-facts">
-      <span class="llm-dots" title="Türkçe çeviri kalitesi">${dots}<b>${esc(word)}</b></span>
-      <span>${esc(llmSpeedWord(m))}</span>
-      <span>${fmt(Math.round(m.size / 1e8) / 10)} GB</span>
-      ${opts.big && tier ? `<span>${esc(tier[1].split(" · ")[0])}</span>` : ""}
-    </div>
-    <div class="row-actions" style="margin:0">${llmActions(m, l)}</div></div>`;
-}
-
 /* Ayrıntılı satır ("Tüm modeller"): puanlar sayıyla, gereksinim ve hız */
 function llmDetailRow(m, l) {
   const req = llmRequirement(m, l.vram_gb);
@@ -1037,6 +1057,18 @@ function llmDetailRow(m, l) {
     <div class="row-actions" style="margin:0">${llmActions(m, l, true)}</div></div>`;
 }
 
+/* Tablo satırı: model, kalite, hız, boyut ve düğmeler */
+function llmTableRow(m, l) {
+  const [word, level] = llmQualityWord(m);
+  const dots = [1, 2, 3, 4].map((i) => `<i class="${i <= level ? "on" : ""}"></i>`).join("");
+  return `<div class="mt-row">
+    <div class="mt-name"><b>${esc(m.label)}</b><span>${esc(m.short || m.use)}</span></div>
+    <span class="llm-dots" title="Türkçe çeviri kalitesi">${dots}<b>${esc(word)}</b></span>
+    <span class="mt-muted">${esc(llmSpeedWord(m))}</span>
+    <span class="mt-muted num">${fmt(Math.round(m.size / 1e8) / 10)} GB</span>
+    <div class="mt-act">${m.installed || ((S.models[m.id] || {}).is_ready) ? '<span class="pill ok">İndirildi</span>' : ""}${llmActions(m, l)}</div></div>`;
+}
+
 function renderLlm() {
   const l = S.models.llm;
   const box = $("#llmPanel");
@@ -1045,23 +1077,31 @@ function renderLlm() {
   const runtime = (l.runtimes || []).find((r) => r.installed);
   const models = l.models || [];
   const rec = models.find((m) => m.recommended) || models[0];
-  const bests = LLM_TIERS.map(([tier, title]) => [models.find((m) => m.tier === tier && m.best_in_tier), title]).filter((x) => x[0]);
-  const shown = new Set([rec && rec.id, ...bests.map((b) => b[0].id)]);
-  const mine = models.filter((m) => m.installed && !shown.has(m.id));
+  const [word] = rec ? llmQualityWord(rec) : [""];
   const reason = l.vram_gb ? `${fmt(l.vram_gb)} GB ekran kartına tamamen sığan en iyi model`
     : "Ekran kartı bulunamadı: işlemcide en iyi çalışan model";
+  const have = (m) => m.installed || ((S.models[m.id] || {}).is_ready);
+  const tab = S.llmTab || "all";
+  const tabs = [["all", "Tümü"], ...LLM_TIERS.map(([id, title]) => [id, title.split(" · ")[0]]), ["have", "İndirilen"]];
+  const shown = models.filter((m) => tab === "all" || (tab === "have" ? have(m) : m.tier === tab));
   const all = LLM_TIERS.map(([tier, title, desc]) => {
     const items = models.filter((m) => m.tier === tier);
     return items.length ? `<div class="llm-tier"><div class="llm-tier-head"><b>${esc(title)}</b><span>${esc(desc)}</span></div>
       <div class="list">${items.map((m) => llmDetailRow(m, l)).join("")}</div></div>` : "";
   }).join("");
-  setHtml(box, `<div class="panel-head"><div><div class="panel-title">Model kitaplığı</div></div>
-      <span class="pill ${runtime ? "ok" : ""}">${runtime ? "Çalışma ortamı kurulu" : "Çalışma ortamı ilk indirmede kurulur"}</span></div>
-    ${rec ? `<div class="llm-section">Senin bilgisayarın için önerilen</div>${llmCard(rec, l, { big: true, reason })}` : ""}
-    <div class="llm-section">Her grubun en iyisi</div>
-    <div class="llm-grid">${bests.map(([m, title]) => llmCard(m, l, { head: title })).join("")}</div>
-    ${mine.length ? `<div class="llm-section">İndirdiğin diğer modeller</div><div class="llm-grid">${mine.map((m) => llmCard(m, l)).join("")}</div>` : ""}
-    <button class="btn llm-toggle ${S.llmAll ? "open" : ""}" data-action="llm-all">${icon("chev-r")}${S.llmAll ? "Ayrıntıları gizle" : `Tüm modelleri göster (${fmt(models.length)})`}</button>
+  setHtml(box, `${rec ? `<section class="llm-card big">
+      <div class="llm-card-head">Senin bilgisayarın için önerilen</div>
+      <div class="llm-card-title">${esc(rec.label)}${have(rec) ? '<span class="pill ok">İndirildi</span>' : ""}</div>
+      <div class="llm-card-desc">${esc(rec.short || rec.use)}</div>
+      <div class="llm-card-reason">${icon("check")}${esc(reason)}</div>
+      <div class="llm-card-facts"><span>${esc(word)}</span><span>${esc(llmSpeedWord(rec))}</span><span>${fmt(Math.round(rec.size / 1e8) / 10)} GB</span></div>
+      <div class="row-actions" style="margin:0">${llmActions(rec, l)}</div></section>` : ""}
+    <div class="mt-bar"><h3 class="section-title small">Tüm modeller</h3>
+      <span class="pill ${runtime ? "ok" : ""}">${runtime ? "Çalışma ortamı kurulu" : "Çalışma ortamı ilk indirmede kurulur"}</span>
+      <div class="filters" role="tablist">${tabs.map(([id, label]) => `<button class="filter ${tab === id ? "on" : ""}" role="tab" aria-selected="${tab === id}" data-llmtab="${id}">${esc(label)}</button>`).join("")}</div></div>
+    <div class="mt-table"><div class="mt-row head"><span>Model</span><span>Kalite</span><span>Hız</span><span>Boyut</span><span></span></div>
+      ${shown.map((m) => llmTableRow(m, l)).join("") || `<div class="empty" style="margin:16px;border:0">Bu grupta model yok.</div>`}</div>
+    <button class="btn llm-toggle ${S.llmAll ? "open" : ""}" data-action="llm-all">${icon("chev-r")}${S.llmAll ? "Ayrıntıları gizle" : "Puanları ve gereksinimleri göster"}</button>
     ${S.llmAll ? `${all}
       <p class="field-hint">Puanlar Capri'nin kendi testinden: WMT24++ (İngilizce → 14 dil, Türkçe 60 cümle) chrF++ ve 24 oyun satırında etiket koruma. Hızlar RTX 5070 ile ölçüldü (OPUS-MT ve NLLB işlemcide).</p>
       <p class="field-hint">TranslateGemma ve MiLMMT Gemma kullanım şartlarına, Gemma 4 ve Hy-MT2 Apache 2.0, OPUS-MT CC-BY 4.0, NLLB CC-BY-NC 4.0 (ticari olmayan) lisansına tabidir.</p>` : ""}`);
@@ -1206,7 +1246,7 @@ function renderOcr() {
     <div class="engine-row"><span>${esc(prettyKey(S.settings.pin_hotkey))}</span><span>${hkPill("pin")}</span></div>`;
   const pinBtn = $("#ocrPinBtn");
   pinBtn.dataset.action = o.pin_active ? "ocr-unpin" : "ocr-pin";
-  pinBtn.innerHTML = o.pin_active ? `${icon("x")}Sabitlemeyi kaldır` : `${icon("pin")}Alan seç`;
+  pinBtn.innerHTML = o.pin_active ? `${icon("x")}Sabitlemeyi kaldır` : `${icon("pin")}Alanı sabitle`;
 }
 
 function comboFromEvent(e) {
@@ -1475,6 +1515,7 @@ document.addEventListener("click", async (ev) => {
       renderHero(); renderLibraries();
       break;
     case "scan-now": call("scan_games", true); break;
+    case "scan-toggle": S.scanOpen = !S.scanOpen; renderScan(); break;
     case "queue-toggle": S.queueOpen = !S.queueOpen || !!((S.queue || {}).items || []).length; renderQueue(); break;
     case "queue-add": ev.stopPropagation(); { const q = await call(inQueue(path) ? "queue_remove" : "queue_add", inQueue(path) ? path : [path]); if (q) HANDLERS.queue(q); } break;
     case "queue-add-pending": { const q = await call("queue_add", S.projects.filter((p) => p.status !== "translated").map((p) => p.path)); if (q) HANDLERS.queue(q); break; }
@@ -1576,10 +1617,7 @@ $("#editorBody").addEventListener("input", (ev) => {
   if (t.value === it.tr) delete S.editor.dirty[it.src]; else S.editor.dirty[it.src] = t.value;
   t.closest(".trow").classList.toggle("dirty", it.src in S.editor.dirty);
   autoGrow(t);
-  const n = Object.keys(S.editor.dirty).length;
-  const save = $("#edSave");
-  save.disabled = !n;
-  save.innerHTML = `${icon("check")}Kaydet${n ? ` (${n})` : ""}`;
+  syncEditorButtons();
 });
 let edSearchTimer = null;
 $("#editorBody").addEventListener("keyup", (ev) => {
@@ -1593,13 +1631,32 @@ $("#editorBody").addEventListener("keyup", (ev) => {
     s.setSelectionRange(s.value.length, s.value.length);
   }, 300);
 });
+$("#edProject").addEventListener("change", async (ev) => {
+  const p = await call("open_project", ev.target.value);
+  if (!p) return;
+  S.analysis = null; S.taskError = null; S.analysisError = null;
+  upsertProject(p);
+  renderHero(); renderAnalysis();
+  loadEditor(true);
+});
 $("#editorBody").addEventListener("change", (ev) => {
   if (ev.target.id === "edModel") { S.editor.model = ev.target.value; S.editor.dirty = {}; loadEditor(true); }
 });
-$("#editorBody").addEventListener("click", async (ev) => {
+$("#page-editor").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button");
-  if (!btn || !S.editor) return;
+  if (!btn) return;
+  if (btn.dataset.ed === "save" || btn.id === "edSave") { saveEditor(); return; }
+  if (btn.dataset.ed === "apply") { applyEditor(); return; }
+  if (!S.editor) return;
   const ed = S.editor;
+  if (btn.dataset.edtab) {
+    const t = btn.dataset.edtab;
+    const review = t === "review";
+    ed.onlyDirty = t === "dirty";
+    if (review !== ed.onlyReview) { ed.onlyReview = review; loadEditor(true); } else renderEditor();
+    return;
+  }
+  if (btn.dataset.revert !== undefined) { delete ed.dirty[ed.items[Number(btn.dataset.revert)].src]; renderEditor(); return; }
   if (btn.dataset.cmp !== undefined) {
     const i = Number(btn.dataset.cmp), src = ed.items[i].src;
     ed.compare = { i, src, loading: true, results: [] };
@@ -1616,18 +1673,7 @@ $("#editorBody").addEventListener("click", async (ev) => {
     return;
   }
   if (btn.dataset.cmpClose !== undefined) { ed.compare = null; renderEditor(); return; }
-  if (btn.id === "edReview") { ed.onlyReview = !ed.onlyReview; loadEditor(true); }
   if (btn.id === "edMore") { ed.offset = ed.items.length; loadEditor(false); }
-  if (btn.id === "edSave") {
-    const res = await call("editor_save", ed.model, ed.dirty);
-    if (!res) return;
-    toast({ title: res.msg, tone: res.ok ? "ok" : "error" });
-    if (res.ok) { ed.dirty = {}; loadEditor(true); }
-  }
-  if (btn.id === "edApply") {
-    if (Object.keys(ed.dirty).length) { toast({ title: "Önce değişiklikleri kaydet", tone: "warn" }); return; }
-    call("editor_apply", ed.model);
-  }
   if (btn.id === "edFix") {
     if (Object.keys(ed.dirty).length) { toast({ title: "Önce değişiklikleri kaydet", tone: "warn" }); return; }
     call("editor_fix_review", ed.model);
@@ -1641,11 +1687,14 @@ $("#glossaryTable").addEventListener("input", (ev) => {
 });
 $("#glossarySearch").addEventListener("input", (ev) => { S.glossary.filter = ev.target.value; renderGlossary(); });
 $("#glossaryAdd").addEventListener("click", () => {
-  S.glossary.rows.unshift(["", ""]);
+  // "Terim ekle" tablonun altında: yeni satır sona eklenir ve görünür olur
+  S.glossary.rows.push(["", ""]);
   S.glossary.filter = "";
   $("#glossarySearch").value = "";
   renderGlossary();
-  $('#glossaryTable [data-g="0"][data-c="0"]').focus();
+  const input = $(`#glossaryTable [data-g="${S.glossary.rows.length - 1}"][data-c="0"]`);
+  input.scrollIntoView({ block: "center" });
+  input.focus();
 });
 $("#glossaryProject").addEventListener("click", async (e) => {
   const addr = e.target.closest("[data-addr]");
@@ -1745,6 +1794,10 @@ document.addEventListener("click", (e) => {
   $$(".pop-menu").forEach((m) => { if (!opener || m.id !== opener.dataset.menu) m.classList.add("hidden"); });
   if (opener) $(`#${opener.dataset.menu}`).classList.toggle("hidden");
 }, true);
+$("#llmPanel").addEventListener("click", (e) => {
+  const tab = e.target.closest("[data-llmtab]");
+  if (tab) { S.llmTab = tab.dataset.llmtab; renderLlm(); }
+});
 $("#advToggle").addEventListener("click", () => {
   const open = $("#advPanel").classList.toggle("hidden") === false;
   $("#advToggle").setAttribute("aria-expanded", String(open));
@@ -1765,8 +1818,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.ctrlKey && k === "b") { e.preventDefault(); toggleDrawer(undefined, "notifs"); }
   else if (e.ctrlKey && k === "s" && $("#page-editor").classList.contains("active")) {
     e.preventDefault();      // editörde Ctrl+S: değişiklikleri kaydet
-    const save = $("#edSave");
-    if (save && S.editor && Object.keys(S.editor.dirty || {}).length) save.click();
+    saveEditor();
   }
   else if (e.key === "Escape") toggleDrawer(false);
 });

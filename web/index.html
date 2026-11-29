@@ -231,8 +231,8 @@
         <section class="page" id="page-editor">
           <div class="page-head">
             <span class="eyebrow">Çeviri editörü</span>
-            <div class="section-head"><h2 class="section-title" id="editorTitle">Çevirileri düzenle</h2>
-              <div class="row-actions" style="margin:0">
+            <div class="section-head"><h2 class="section-title" id="editorTitle">Editör</h2>
+              <div class="row-actions"><select class="input ed-project" id="edProject" aria-label="Proje"></select>
                 <button class="btn hidden" data-action="quality-pass" id="qualityBtn"><svg class="i"><use href="#i-sparkle"/></svg>Kalite editörü</button>
                 <div class="menu-pick">
                   <button class="btn" data-menu="ioMenu" aria-haspopup="true"><svg class="i"><use href="#i-swap"/></svg>Dışa / içe aktar<svg class="i"><use href="#i-chev-r"/></svg></button>
@@ -243,9 +243,10 @@
                     <button data-action="import-csv"><svg class="i"><use href="#i-download"/></svg>Tabloyu içe aktar</button>
                   </div>
                 </div>
-              </div>
+                <button class="btn" id="edSave" data-ed="save" title="Ctrl+S" disabled><svg class="i"><use href="#i-check"/></svg>Kaydet</button>
+                <button class="btn lime" data-ed="apply"><svg class="i"><use href="#i-play"/></svg>Oyuna uygula</button></div>
             </div>
-            <p class="page-sub">Çevirileri ara, düzelt ve oyuna uygula (API harcamaz). Turuncu satırlar incelenmeli.</p>
+            <p class="page-sub">Satırları düzelt ve oyuna uygula. Burada yapılan değişiklik API harcamaz.</p>
           </div>
           <div id="editorBody"></div>
         </section>
@@ -255,58 +256,55 @@
           <div class="page-head">
             <span class="eyebrow">Yedekler</span>
             <div class="section-head"><h2 class="section-title">Yedekler</h2>
-              <button class="btn" id="refreshBackups"><svg class="i"><use href="#i-scan"/></svg>Yenile</button></div>
-            <p class="page-sub" id="backupsSub"></p>
+              <div class="row-actions"><button class="btn" id="refreshBackups"><svg class="i"><use href="#i-undo"/></svg>Yenile</button></div>
+            </div>
           </div>
-          <div class="list" id="backupList"></div>
+          <p class="page-sub backups-sub" id="backupsSub"></p>
+          <div id="backupList"></div>
         </section>
 
         <!-- SÖZLÜK -->
         <section class="page" id="page-glossary">
           <div class="page-head">
             <span class="eyebrow">Sözlük</span>
-            <div class="section-head"><h2 class="section-title">Terim sözlüğü</h2>
-              <button class="btn lime" id="glossarySave"><svg class="i"><use href="#i-check"/></svg>Kaydet</button></div>
+            <div class="section-head"><h2 class="section-title">Sözlük</h2>
+              <div class="row-actions"><button class="btn" data-action="glossary-import"><svg class="i"><use href="#i-download"/></svg>İçe aktar</button>
+                <button class="btn" data-action="glossary-export"><svg class="i"><use href="#i-upload"/></svg>Dışa aktar</button>
+                <button class="btn lime" id="glossarySave"><svg class="i"><use href="#i-check"/></svg>Kaydet</button></div>
+            </div>
             <p class="page-sub">Tam eşleşen metinler bu karşılıklarla çevrilir (menüler, adlar, terimler).</p>
           </div>
-          <div class="filters" id="glossaryTabs"></div>
-          <div class="panel hidden" id="glossaryProject" style="margin-top:14px"></div>
-          <div class="toolbar">
-            <input class="input grow" id="glossarySearch" placeholder="Terimlerde ara" spellcheck="false">
-            <button class="btn" id="glossaryAdd"><svg class="i"><use href="#i-plus"/></svg>Terim ekle</button>
-            <button class="btn" data-action="glossary-import"><svg class="i"><use href="#i-download"/></svg>İçe aktar</button>
-            <button class="btn" data-action="glossary-export"><svg class="i"><use href="#i-upload"/></svg>Dışa aktar</button>
-            <span class="status-msg" id="glossaryStatus"></span>
+          <div class="toolbar g-bar">
+            <div class="filters" id="glossaryTabs"></div>
+            <input class="input g-search" id="glossarySearch" placeholder="Terimlerde ara" spellcheck="false">
           </div>
+          <span class="status-msg" id="glossaryStatus"></span>
+          <div class="panel hidden" id="glossaryProject" style="margin-top:14px"></div>
           <div class="table glossary" id="glossaryTable"></div>
+          <button class="table-add" id="glossaryAdd"><svg class="i"><use href="#i-plus"/></svg>Terim ekle</button>
         </section>
 
         <!-- JSON -->
         <section class="page" id="page-json">
           <div class="page-head">
             <span class="eyebrow">Dosya çevirici</span>
-            <div class="section-head"><h2 class="section-title">Metin ve dosya</h2><div class="page-tabs" role="tablist"><button data-page="translator" class="">Metin</button><button data-page="json" class="on">Dosya (JSON, altyazı)</button></div></div>
+            <div class="section-head"><h2 class="section-title">Metin ve dosya</h2>
+              <div class="row-actions"><div class="page-tabs" role="tablist"><button data-page="translator" class="">Metin</button><button data-page="json" class="on">Dosya (JSON, altyazı)</button></div></div>
+            </div>
             <p class="page-sub">Kendi motorunu kullanan oyunların JSON dosyalarını ve .srt / .vtt / .ass altyazılarını çevir; anahtarlar, zaman kodları ve biçim etiketleri korunur.</p>
           </div>
-          <div class="panels">
-            <div class="panel">
-              <div class="panel-title">Giriş</div>
-              <p class="panel-desc">Tek bir .json / altyazı dosyası ya da bunları içeren bir klasör.</p>
-              <input class="input" id="jsonInput" placeholder="Dosya veya klasör yolu" spellcheck="false">
-              <div class="row-actions">
-                <button class="btn" data-action="json-file"><svg class="i"><use href="#i-braces"/></svg>Dosya seç</button>
-                <button class="btn" data-action="json-folder"><svg class="i"><use href="#i-folder"/></svg>Klasör seç</button>
-              </div>
-            </div>
-            <div class="panel">
-              <div class="panel-title">Çıkış</div>
-              <p class="panel-desc">Boş bırakılırsa JSON'da adın sonuna “_tr” eklenir, altyazı “ad.tr.srt” olarak yanına yazılır; orijinale dokunulmaz.</p>
-              <input class="input" id="jsonOutput" placeholder="Otomatik" spellcheck="false">
-              <div class="row-actions">
-                <button class="btn lime" data-action="json-run"><svg class="i"><use href="#i-play"/></svg>Çevir</button>
-                <span class="status-msg" id="jsonModel"></span>
-              </div>
-            </div>
+          <div class="drop-box">
+            <span class="drop-icon"><svg class="i"><use href="#i-upload"/></svg></span>
+            <div class="drop-title">Dosyayı ya da klasörü buraya sürükle</div>
+            <div class="drop-sub">.json, .srt, .vtt, .ass / .ssa</div>
+            <div class="row-actions"><button class="btn" data-action="json-file"><svg class="i"><use href="#i-braces"/></svg>Dosya seç</button>
+              <button class="btn" data-action="json-folder"><svg class="i"><use href="#i-folder"/></svg>Klasör seç</button></div>
+          </div>
+          <div class="panel json-form">
+            <label><span class="field-label">Giriş</span><input class="input" id="jsonInput" placeholder="Dosya veya klasör yolu" spellcheck="false"></label>
+            <label><span class="field-label">Çıkış</span><input class="input" id="jsonOutput" placeholder="Otomatik" spellcheck="false"></label>
+            <div class="json-foot"><span class="status-msg" id="jsonModel"></span><span class="grow field-hint">Boş bırakılırsa JSON'da adın sonuna “_tr” eklenir, altyazı “ad.tr.srt” olarak yanına yazılır; orijinale dokunulmaz.</span>
+              <button class="btn lime" data-action="json-run"><svg class="i"><use href="#i-play"/></svg>Çevir</button></div>
           </div>
         </section>
 
@@ -327,11 +325,12 @@
         <section class="page" id="page-models">
           <div class="page-head">
             <span class="eyebrow">Yerel modeller</span>
-            <div class="section-head"><h2 class="section-title">Çevrimdışı modeller</h2></div>
-            <p class="page-sub">İnternetsiz ve kotasız çalışan çeviri modelleri.</p>
+            <div class="section-head"><h2 class="section-title">Yerel modeller</h2>
+            </div>
+            <p class="page-sub">İnternetsiz ve kotasız çalışır. Bir kez indirmen yeter.</p>
           </div>
-          <div class="panel llm-panel" id="llmPanel"></div>
-          <div class="panels" id="modelPanels"></div>
+          <div class="llm-panel" id="llmPanel"></div>
+          <div class="model-extra" id="modelPanels"></div>
           <div class="group-head hidden" id="classicHead">OPUS-MT ve NLLB</div>
           <div class="panel runtime-panel hidden" id="runtimePanel"></div>
           <div class="panel gpu-panel hidden" id="gpuPanel"></div>
@@ -341,16 +340,17 @@
         <section class="page" id="page-translator">
           <div class="page-head">
             <span class="eyebrow">Metin çevirici</span>
-            <div class="section-head"><h2 class="section-title">Metin ve dosya</h2><div class="page-tabs" role="tablist"><button data-page="translator" class="on">Metin</button><button data-page="json" class="">Dosya (JSON, altyazı)</button></div></div>
+            <div class="section-head"><h2 class="section-title">Metin ve dosya</h2>
+              <div class="row-actions"><div class="page-tabs" role="tablist"><button data-page="translator" class="on">Metin</button><button data-page="json" class="">Dosya (JSON, altyazı)</button></div></div>
+            </div>
             <p class="page-sub">Metni yaz ya da yapıştır; etiketler korunarak anında çevrilir.</p>
           </div>
           <div class="tx-bar">
-            <select class="input" id="txSource"></select>
+            <select class="input" id="txSource" aria-label="Kaynak dil"></select>
             <button class="sq tx-swap" id="txSwap" title="Dilleri değiştir"><svg class="i"><use href="#i-swap"/></svg></button>
-            <select class="input" id="txTarget"></select>
+            <select class="input" id="txTarget" aria-label="Hedef dil"></select>
             <span class="tx-spacer"></span>
-            <select class="input" id="txModel"></select>
-            <label class="tx-auto"><span class="switch"><input type="checkbox" id="txAuto" checked><i></i></span>Yazarken çevir</label>
+            <select class="input" id="txModel" aria-label="Çeviri motoru"></select>
           </div>
           <div class="tx-panes">
             <div class="tx-pane">
@@ -358,8 +358,9 @@
               <div class="tx-foot">
                 <span class="status-msg num" id="txCount">0 karakter</span>
                 <span class="tx-spacer"></span>
-                <button class="btn sm" id="txClear"><svg class="i"><use href="#i-x"/></svg>Temizle</button>
-                <button class="btn sm lime" id="txGo"><svg class="i"><use href="#i-zap"/></svg>Çevir <span class="kbd">Ctrl ⏎</span></button>
+                <label class="tx-auto"><input type="checkbox" id="txAuto" checked>Yazarken çevir</label>
+                <button class="btn sm" id="txClear">Temizle</button>
+                <button class="btn sm lime" id="txGo">Çevir <span class="kbd">Ctrl ⏎</span></button>
               </div>
             </div>
             <div class="tx-pane out">
@@ -371,9 +372,9 @@
               </div>
             </div>
           </div>
-          <div class="chips" id="samples"></div>
-          <div class="section" style="margin-top:28px">
-            <div class="section-head" style="margin-top:0"><h3 class="panel-title">Son çeviriler</h3>
+          <div class="chips hidden" id="samples"></div>
+          <div class="section tx-hist">
+            <div class="section-head"><h3 class="section-title small">Son çeviriler</h3>
               <button class="link-more" id="txHistoryClear">Geçmişi temizle</button></div>
             <div class="tx-history" id="txHistory"></div>
           </div>
@@ -383,63 +384,62 @@
         <section class="page" id="page-ocr">
           <div class="page-head">
             <span class="eyebrow">Ekran çevirisi</span>
-            <div class="section-head"><h2 class="section-title">Oyun ekranını çevir</h2></div>
-            <p class="page-sub">Kısayola bas, alanı seç, çeviri yanında çıksın. Sabit modda alan izlenir, metin değiştikçe çevrilir.</p>
+            <div class="section-head"><h2 class="section-title">Ekran çevirisi</h2>
+              <div class="row-actions"><span class="pill" id="ocrState">—</span></div>
+            </div>
+            <p class="page-sub">Dosyası çevrilemeyen oyunlarda ekrandaki yazıyı okuyup çevirir.</p>
           </div>
           <div class="ocr-actions">
             <div class="ocr-action">
-              <div class="stat-icon"><svg class="i"><use href="#i-scan"/></svg></div>
-              <div class="grow"><div class="panel-title">Alan seç ve çevir</div>
-                <p class="panel-desc">Tek seferlik: alanı seç, çeviri pencerede çıksın.</p>
-                <div class="row-actions"><span class="hotkey" id="hkOnceView">Ctrl + Shift + T</span>
-                  <button class="btn lime" data-action="ocr-once"><svg class="i"><use href="#i-scan"/></svg>Şimdi dene</button></div></div>
+              <div class="panel-title">Bir kez çevir</div>
+              <p class="panel-desc">Alanı seç, çeviri yanında açılsın.</p>
+              <div class="row-actions"><button class="btn lime" data-action="ocr-once"><svg class="i"><use href="#i-scan"/></svg>Alan seç</button><span class="hotkey" id="hkOnceView">Ctrl + Shift + T</span></div>
             </div>
             <div class="ocr-action">
-              <div class="stat-icon"><svg class="i"><use href="#i-pin"/></svg></div>
-              <div class="grow"><div class="panel-title">Alanı sabitle (canlı)</div>
-                <p class="panel-desc">Altyazılar için: alan izlenir, metin değiştikçe çevrilir.</p>
-                <div class="row-actions"><span class="hotkey" id="hkPinView">Ctrl + Shift + Y</span>
-                  <button class="btn lime" data-action="ocr-pin" id="ocrPinBtn"><svg class="i"><use href="#i-pin"/></svg>Alan seç</button></div></div>
+              <div class="panel-title">Canlı izle</div>
+              <p class="panel-desc">Altyazı alanını sabitle; yazı değiştikçe çevrilir, oyun penceresi taşınınca alan da kayar.</p>
+              <div class="row-actions"><button class="btn" data-action="ocr-pin" id="ocrPinBtn"><svg class="i"><use href="#i-pin"/></svg>Alanı sabitle</button><span class="hotkey" id="hkPinView">Ctrl + Shift + Y</span></div>
             </div>
           </div>
-          <div class="panels">
-            <div class="panel">
-              <div class="panel-head"><div><div class="panel-title">Kısayollar ve ayarlar</div>
-                <p class="panel-desc">Kısayol kutusuna tıklayıp yeni tuş kombinasyonuna bas.</p></div></div>
-              <div class="form-grid">
-                <div><div class="field-label"><svg class="i"><use href="#i-keyboard"/></svg>Tek seferlik</div>
-                  <input class="input hk-input" id="hkOnce" data-setting="ocr_hotkey" readonly></div>
-                <div><div class="field-label"><svg class="i"><use href="#i-keyboard"/></svg>Sabit / kapat</div>
-                  <input class="input hk-input" id="hkPin" data-setting="pin_hotkey" readonly></div>
-                <div class="full"><div class="field-label"><svg class="i"><use href="#i-zap"/></svg>Ekran çevirisi motoru</div>
-                  <select class="input" id="ocrModel"></select>
-                  <div class="field-hint">En hızlısı OPUS (~50 ms); Gemini daha doğal (~1 sn).</div></div>
-                <div><div class="field-label">Canlı yenileme aralığı · <span id="ocrIntervalVal" class="num">350 ms</span></div>
-                  <input type="range" class="range" id="ocrInterval" min="150" max="1500" step="50"></div>
-                <div><div class="field-label">Sabit çeviri penceresi</div>
-                  <div class="seg" id="ocrPlace"><button data-place="below">Alanın altında</button><button data-place="over">Orijinalin üstünde</button></div></div>
-                <label class="opt full">
-                  <span class="opt-text"><span class="toggle-title">Çeviriyi sesli oku</span>
-                    <span class="field-hint">Windows'un yüklü sesiyle okunur. Canlı çeviride her yeni satır okunur; penceredeki hoparlör düğmesiyle de açılıp kapanır.</span></span>
-                  <span class="switch"><input type="checkbox" id="ocrSpeakToggle"><i></i></span>
-                </label>
-              </div>
+          <div class="panel set-list">
+            <div class="panel-title">Ayarlar</div>
+            <div class="set-row">
+              <div class="set-text"><b>Kısayollar</b><span>Kısayol kutusuna tıklayıp yeni tuş kombinasyonuna bas.</span></div>
+              <div class="set-ctl"><input class="input hk-input" id="hkOnce" data-setting="ocr_hotkey" readonly aria-label="Tek seferlik">
+                <input class="input hk-input" id="hkPin" data-setting="pin_hotkey" readonly aria-label="Sabit / kapat"></div>
             </div>
-            <div class="panel">
-              <div class="panel-head"><div><div class="panel-title">Durum</div>
-                <p class="panel-desc">Windows'un yerleşik OCR'ı kullanılır; indirme gerekmez.</p></div>
-                <span class="pill" id="ocrState">—</span></div>
-              <div class="engine-rows" id="ocrRows" style="margin:16px 0 0"></div>
-              <ul class="notes" style="margin-top:16px">
-                <li>Oyun “özel tam ekran”daysa pencere çizilemez; “kenarlıksız” modda çalıştır.</li>
-                <li>Çeviri pencereleri ekran yakalamaya görünmez; Capri kendi yazısını okumaz.</li>
-                <li>Daha iyi tanıma için Windows'a İngilizce dil paketini ekle.</li>
-                <li>Seçim ekranında <b>Esc</b> veya sağ tık iptal eder.</li>
-              </ul>
+            <div class="set-row">
+              <div class="set-text"><b>Ekran çevirisi motoru</b><span>En hızlısı OPUS (~50 ms); Gemini daha doğal (~1 sn).</span></div>
+              <div class="set-ctl"><select class="input" id="ocrModel"></select></div>
+            </div>
+            <div class="set-row">
+              <div class="set-text"><b>Canlı yenileme aralığı</b><span id="ocrIntervalVal" class="num">350 ms</span></div>
+              <div class="set-ctl"><input type="range" class="range" id="ocrInterval" min="150" max="1500" step="50"></div>
+            </div>
+            <div class="set-row">
+              <div class="set-text"><b>Sabit çeviri penceresi</b></div>
+              <div class="set-ctl"><div class="seg" id="ocrPlace"><button data-place="below">Alanın altında</button><button data-place="over">Orijinalin üstünde</button></div></div>
+            </div>
+            <label class="set-row">
+              <div class="set-text"><b>Çeviriyi sesli oku</b><span>Windows'un yüklü sesiyle okunur. Canlı çeviride her yeni satır okunur; penceredeki hoparlör düğmesiyle de açılıp kapanır.</span></div>
+              <div class="set-ctl"><span class="switch"><input type="checkbox" id="ocrSpeakToggle"><i></i></span></div>
+            </label>
+            <div class="set-row">
+              <div class="set-text"><b>Durum</b><span>Windows'un yerleşik OCR'ı kullanılır; indirme gerekmez.</span></div>
+              <div class="set-ctl engine-rows" id="ocrRows"></div>
             </div>
           </div>
-          <div class="panel" id="ocrHistoryPanel">
-            <div class="panel-head"><div><div class="panel-title">Son ekran çevirileri</div>
+          <details class="panel tips">
+            <summary>İpuçları</summary>
+            <ul class="notes">
+              <li>Oyun “özel tam ekran”daysa pencere çizilemez; “kenarlıksız” modda çalıştır.</li>
+              <li>Çeviri pencereleri ekran yakalamaya görünmez; Capri kendi yazısını okumaz.</li>
+              <li>Daha iyi tanıma için Windows'a İngilizce dil paketini ekle.</li>
+              <li>Seçim ekranında <b>Esc</b> veya sağ tık iptal eder.</li>
+            </ul>
+          </details>
+          <div class="section" id="ocrHistoryPanel">
+            <div class="section-head"><div><h3 class="section-title small">Son ekran çevirileri</h3>
               <p class="panel-desc">Kaçırdığın altyazıları buradan oku. Yalnızca bu oturumda tutulur.</p></div>
               <button class="btn sm" data-action="ocr-history-clear">Temizle</button></div>
             <div class="list" id="ocrHistory"></div>
@@ -450,22 +450,32 @@
         <section class="page" id="page-guide">
           <div class="page-head">
             <span class="eyebrow">Rehber</span>
-            <div class="section-head"><h2 class="section-title">Nasıl çalışır?</h2>
-              <span class="row-actions" style="margin:0"><button class="btn lime" data-action="tour"><svg class="i"><use href="#i-play"/></svg>Tanıtım turunu başlat</button>
-                <button class="btn" data-action="tour" data-which="game"><svg class="i"><use href="#i-play"/></svg>Çeviri adımlarını göster</button></span></div>
+            <div class="section-head"><h2 class="section-title">Rehber</h2>
+              <div class="row-actions"><button class="btn" data-action="tour" data-which="game"><svg class="i"><use href="#i-play"/></svg>Çeviri adımlarını göster</button>
+                <button class="btn lime" data-action="tour"><svg class="i"><use href="#i-play"/></svg>Tanıtım turunu başlat</button></div>
+            </div>
+            <p class="page-sub">Capri dört adımda çalışır.</p>
           </div>
+          <ol class="steps-list">
+            <li><b>1</b><div><div class="panel-title">Oyunu ekle</div><p class="panel-desc">“Oyun ekle” ile oyun klasörünü seç; motor otomatik algılanır.</p></div></li>
+            <li><b>2</b><div><div class="panel-title">Motoru seç</div><p class="panel-desc">Bulut motorları (Gemini, OpenAI, Claude, DeepSeek…) Çeviri motorları sayfasından anahtarla çalışır. Yerel modeller internetsiz ve ücretsizdir: Yerel modeller sayfasında bilgisayarına önerileni indir.</p></div></li>
+            <li><b>3</b><div><div class="panel-title">Çevir, durdur, devam et</div><p class="panel-desc">“Çeviriyi başlat” önce yedek alır. Durdurursan kaldığın yerden, yeniden ödemeden devam eder.</p></div></li>
+            <li><b>4</b><div><div class="panel-title">Düzelt ve paylaş</div><p class="panel-desc">Çeviri Editörü'nde satırları düzelt ve oyuna uygula; yamayı .capripatch olarak paylaş.</p></div></li>
+          </ol>
           <div class="panels">
-            <div class="panel"><div class="panel-title">1 · Oyunu ekle</div><p class="panel-desc">“Oyun ekle” ile oyun klasörünü seç; motor otomatik algılanır.</p></div>
-            <div class="panel"><div class="panel-title">2 · Motoru seç</div><p class="panel-desc">Bulut motorları (Gemini, OpenAI, Claude, DeepSeek…) Çeviri motorları sayfasından anahtarla çalışır. Yerel modeller internetsiz ve ücretsizdir: Yerel modeller sayfasında bilgisayarına önerileni indir.</p></div>
-            <div class="panel"><div class="panel-title">3 · Çevir, durdur, devam et</div><p class="panel-desc">“Çeviriyi başlat” önce yedek alır. Durdurursan kaldığın yerden, yeniden ödemeden devam eder.</p></div>
-            <div class="panel"><div class="panel-title">4 · Düzelt ve paylaş</div><p class="panel-desc">Çeviri Editörü'nde satırları düzelt ve oyuna uygula; yamayı .capripatch olarak paylaş.</p></div>
-            <div class="panel"><div class="panel-title">Geri al</div><p class="panel-desc">Yedekler sayfasından oyunu tek tıkla orijinal hâline döndür.</p></div>
+            <div class="panel"><div class="panel-title">Kısayollar</div>
+              <div class="keys">
+                <span class="kbd">Ctrl K</span><span>Kütüphanede ara</span>
+                <span class="kbd">Ctrl O</span><span>Oyun ekle</span>
+                <span class="kbd">Ctrl B</span><span>Bildirimler</span>
+                <span class="kbd">Ctrl S</span><span>Editörde kaydet</span>
+                <span class="kbd">Ctrl Shift T</span><span>Ekranı bir kez çevir</span>
+                <span class="kbd">Ctrl Shift Y</span><span>Alanı sabitle / kaldır</span>
+              </div></div>
             <div class="panel"><div class="panel-title">Güncellemeler</div>
               <p class="panel-desc">Yeni sürüm çıkınca Capri haber verir ve tek tıkla günceller; ayarların korunur.</p>
-              <div class="row-actions">
-                <button class="btn lime" data-action="update-open"><svg class="i"><use href="#i-download"/></svg>Güncellemeleri kontrol et</button>
-              </div></div>
-            <div class="panel"><div class="panel-title">Kısayollar</div><p class="panel-desc"><b>Ctrl K</b> kütüphanede ara · <b>Ctrl O</b> oyun ekle · <b>Ctrl B</b> bildirimler · <b>Esc</b> paneli kapat.<br>Her yerde: <b>Ctrl Shift T</b> alan seç ve çevir · <b>Ctrl Shift Y</b> alanı sabitle / kaldır (Ekran Çevirisi sayfasından değiştirilebilir).</p></div>
+              <p class="panel-desc">Geri almak istersen Yedekler sayfasından oyunu tek tıkla orijinal hâline döndür.</p>
+              <div class="row-actions"><button class="btn" data-action="update-open"><svg class="i"><use href="#i-download"/></svg>Güncellemeleri kontrol et</button></div></div>
           </div>
         </section>
       </div>

@@ -196,5 +196,8 @@ def test_editor_rows_render_with_tags_and_review_marks(ui):
     assert ui.js("document.querySelectorAll('#editorBody .trow:not(.head)').length") == 2
     assert ui.js("document.querySelector('#editorBody .cell-src .tag').textContent") == "{player}"
     assert "İngilizce kalmış" in ui.js("document.querySelector('#editorBody .cell-why').textContent")
-    assert ui.js("!!document.querySelector('.ed-bar #edApply') && !!document.querySelector('.ed-bar #edFix')")
+    assert ui.js("[...document.querySelectorAll('.ed-bar [data-edtab]')].map(b => b.dataset.edtab)") == ["all", "review", "dirty"]
+    assert ui.js("!!document.querySelector('#page-editor .page-head [data-ed=\"apply\"]')"), "Oyuna uygula başlıkta"
+    ui.js("document.querySelector('#editorBody textarea').value = 'X'; document.querySelector('#editorBody textarea').dispatchEvent(new Event('input', {bubbles: true}))")
+    assert ui.js("document.querySelector('#edSave').disabled") is False, "değişiklik olunca Kaydet etkin"
     assert ui.js("__errs") == []

@@ -6,8 +6,11 @@
   güncelleme ve bildirimler başlık çubuğunda; seçili motor ve durumu menünün altında tek satır.
 - **Stüdyo:** Boşken "Oyununu buraya sürükle" alanı; oyun seçiliyken kapak, başlık ve düğmeler tek kartta. Dil ve
   motor tek satırda, diğer seçenekler "Gelişmiş ayarlar"da. Analiz özeti ve "Çeviriden önce bil" uyarıları.
-- **Sayfalar:** Kütüphane yatay kartlar (durum ve ilerleme) ve aramayla; Çeviri motorları solda liste, sağda ayrıntı;
-  Metin Çevirici ile Dosya Çevirici "Metin ve dosya" altında iki sekme; Editör'de dışa / içe aktarma tek menüde.
+- **Sayfalar:** Kütüphane durum sekmeleri (Çevrilen, Devam eden, Çevrilmeyen), yatay kartlar ve tek satırlık tarama
+  bildirimiyle; Çeviri motorları solda liste, sağda ayrıntı; Editör'de proje seçici, Tümü / İncelenmeli / Düzenlenen
+  sekmeleri, kart hâlinde model karşılaştırma ve başlıkta "Oyuna uygula"; Yedekler oyun başlığı altında; Metin ve
+  dosya iki sekme (dosyada sürükle-bırak alanı); Ekran çevirisi iki eylem kartı ve tek ayar listesi; Sözlük'te
+  "Terim ekle" tablonun altında; Yerel modeller önerilen kart ve sekmeli tablo; Rehber numaralı adımlar ve kısayollar.
 - **Maskot ve turlar** yeni yerleşime göre; açılıştaki demo animasyonu ve proje slaytları kaldırıldı.
 
 ### Oyun motorları
