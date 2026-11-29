@@ -107,10 +107,11 @@ def _audit(ui, lang, where, problems):
         problems.append(f"{where}: sayfa yana taşıyor")
 
 
-@pytest.mark.parametrize("width", [1440, 1180])
+@pytest.mark.parametrize("width, zoom", [(1440, 1), (1180, 1), (1440, 1.25)])
 @pytest.mark.parametrize("lang", LANGS)
-def test_every_page_and_tour_in_every_language(ui, lang, width):
+def test_every_page_and_tour_in_every_language(ui, lang, width, zoom):
     ui.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 860, "deviceScaleFactor": 1, "mobile": False})
+    ui.js(f"S.settings.ui_scale = {zoom}; applyAppearance()")
     ui.js(f"I18N.set({json.dumps(lang)}, {json.dumps(_dict(lang), ensure_ascii=False)})")
     ui.js(f"window.__src = new Set({json.dumps(_sources(lang), ensure_ascii=False)})")
     ui.js("S.tour != null && endTour()")
@@ -145,4 +146,4 @@ def test_every_page_and_tour_in_every_language(ui, lang, width):
             _audit(ui, lang, f"tur {name} {i + 1}", problems)
         ui.js("S.tour != null && endTour()")
     assert ui.js("__errs") == []
-    assert not problems, f"[{lang} · {width}px] " + "\n".join(dict.fromkeys(problems))
+    assert not problems, f"[{lang} · {width}px · x{zoom}] " + "\n".join(dict.fromkeys(problems))

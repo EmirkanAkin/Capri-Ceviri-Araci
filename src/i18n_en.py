@@ -1228,4 +1228,13 @@ EN = {
     "Deneme çevirisi oyuna yazıldı": "Trial translation written to the game",
     "{0} satır çevrildi, {1} satır kaldı": "{0} lines translated, {1} lines left",
     "{0} · {1}. Oyunda bak; beğenirsen 'Kaldığı yerden devam et'.": "{0} · {1}. Check it in the game; if you like it, use 'Continue where it left off'.",
+    "Görünüm": "Appearance",
+    "Tema": "Theme",
+    "Koyu": "Dark",
+    "Açık": "Light",
+    "Yazı boyutu": "Text size",
+    "Küçük": "Small",
+    "Normal": "Normal",
+    "Büyük": "Large",
+    "Çok büyük": "Extra large",
 }

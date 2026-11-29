@@ -92,6 +92,8 @@ DEFAULT_SETTINGS = {
     "scan_on_start": True, "renpy_compile_check": True, "scan_folders": [], "scan_dismissed": [], "sound": True, "notify": True, "memory": True, "ui_language": None,
     "auto_names": True,        # ilk çeviride karakter adlarını tarayıp oyuna özel sözlüğe ekle
     "hybrid": False,           # karma motor: bulut seçiliyken kısa satırlar indirilmiş OPUS-MT / NLLB ile
+    "ui_theme": "dark",        # arayüz teması: dark / light / system
+    "ui_scale": 1.0,           # yazı boyutu (CSS yakınlaştırması): 0.9 / 1 / 1.1 / 1.25
     "local_model": None,       # dahili yerel model (local_llm.CATALOG kimliği); None: ekran kartına göre önerilen
 }
 # Güncelleme penceresinde ve GitHub sürüm notunda gösterilir; ayrıntılar CHANGELOG.md'de. Her sürümde yenilenmeli:

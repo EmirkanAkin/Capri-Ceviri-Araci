@@ -137,6 +137,7 @@ async function boot(api) {
   S.provSel = S.settings.model;
   S.ui = st.ui || { language: "tr", languages: [], dict: {} };
   I18N.set(S.ui.language, S.ui.dict);
+  applyAppearance();
   renderLangMenu();
   renderSelects();
   renderHero();
@@ -155,6 +156,28 @@ async function boot(api) {
   appendLog([`Capri ${st.version} hazır.`]);
   if (S.ui.pending) setUiLanguage(S.ui.language, true);   // bu dilin arayüzü henüz üretilmemiş: arka planda hazırla
   if (!S.settings.tour_done) setTimeout(() => startTour(), 0);   // ilk açılış: arayüz çizilir çizilmez
+}
+
+/* ── Görünüm: tema (koyu / açık / sistem) ve yazı boyutu (CSS yakınlaştırması) ─────────── */
+function applyAppearance() {
+  const st = S.settings || {};
+  const pref = st.ui_theme || "dark";
+  const light = pref === "light" || (pref === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  const z = Number(st.ui_scale) || 1;
+  document.documentElement.style.zoom = z === 1 ? "" : String(z);
+  $$("[data-theme-set]").forEach((b) => b.classList.toggle("on", b.dataset.themeSet === pref));
+  $$("[data-scale-set]").forEach((b) => b.classList.toggle("on", Number(b.dataset.scaleSet) === z));
+}
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if ((S.settings || {}).ui_theme === "system") applyAppearance(); });
+/* Yakınlaştırmada getBoundingClientRect büyütülmüş, style.left/top ise yakınlaştırılmadan önceki birimdedir:
+   tur ve maskot konumları bu birime çevrilir. */
+const uiZoom = () => parseFloat(document.documentElement.style.zoom) || 1;
+const viewW = () => innerWidth / uiZoom();
+const viewH = () => innerHeight / uiZoom();
+function zbox(el) {
+  const r = el.getBoundingClientRect(), z = uiZoom();
+  return { left: r.left / z, top: r.top / z, right: r.right / z, bottom: r.bottom / z, width: r.width / z, height: r.height / z };
 }
 
 /* ── Gezinme ───────────────────────────────────────────────────────── */
@@ -441,6 +464,7 @@ function syncSettingsUi() {
 async function updateSettings(patch) {
   Object.assign(S.settings, patch);
   syncSettingsUi(); renderEngineCard(); renderHero(); renderProviders(); renderOcr();
+  if ("ui_theme" in patch || "ui_scale" in patch) applyAppearance();
   const saved = await call("update_settings", patch);
   if (saved) S.settings = saved;
 }
@@ -1877,6 +1901,10 @@ $("#llmPanel").addEventListener("click", (e) => {
   const tab = e.target.closest("[data-llmtab]");
   if (tab) { S.llmTab = tab.dataset.llmtab; renderLlm(); }
 });
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-theme-set],[data-scale-set]");
+  if (t) updateSettings(t.dataset.themeSet ? { ui_theme: t.dataset.themeSet } : { ui_scale: Number(t.dataset.scaleSet) });
+});
 $("#advToggle").addEventListener("click", () => {
   const open = $("#advPanel").classList.toggle("hidden") === false;
   $("#advToggle").setAttribute("aria-expanded", String(open));
@@ -2068,7 +2096,7 @@ function placeMascot(c, t, follow, pose) {
       [c.left - W * 0.9, c.bottom - H * 0.95],
     ];
     const pad = 6;
-    const fits = ([x, y]) => x >= 0 && y >= 44 && x + W <= innerWidth && y + H <= innerHeight;
+    const fits = ([x, y]) => x >= 0 && y >= 44 && x + W <= viewW() && y + H <= viewH();
     const covers = ([x, y]) => x + W * 0.15 < t.right + pad && x + W * 0.85 > t.left - pad && y + H * 0.1 < t.bottom + pad && y + H > t.top - pad;
     [mx, my] = cands.find((p) => fits(p) && !covers(p)) || cands.find(fits) || cands[0];
     my = Math.max(44, my);
@@ -2183,22 +2211,22 @@ function renderTour(follow = false) {   // follow: kaydırma/boyut değişimi; y
     spot.style.display = "none";
     box.classList.add("center");
     card.style.left = card.style.top = "";
-    placeMascot(card.getBoundingClientRect(), null, follow,
+    placeMascot(zbox(card), null, follow,
                 follow ? $("#tourMascot")?.dataset.pose : mascotPose(steps[S.tour], S.tour === 0, last, null));
     return;
   }
   box.classList.remove("center");
-  const r0 = target.getBoundingClientRect();
-  const tall = r0.height > innerHeight * 0.5;                // uzun öğe (ızgara, tablo): üstü gösterilir
-  if (!follow && (r0.top < 70 || r0.bottom > innerHeight - 20)) target.scrollIntoView({ block: tall ? "start" : "center" });
-  const rr = target.getBoundingClientRect();
+  const r0 = zbox(target);
+  const tall = r0.height > viewH() * 0.5;                // uzun öğe (ızgara, tablo): üstü gösterilir
+  if (!follow && (r0.top < 70 || r0.bottom > viewH() - 20)) target.scrollIntoView({ block: tall ? "start" : "center" });
+  const rr = zbox(target);
   const r = tall ? { left: rr.left, right: rr.right, width: rr.width, top: Math.max(rr.top, 80),
-                     height: Math.min(rr.height, innerHeight * 0.42), bottom: Math.max(rr.top, 80) + Math.min(rr.height, innerHeight * 0.42) } : rr;
+                     height: Math.min(rr.height, viewH() * 0.42), bottom: Math.max(rr.top, 80) + Math.min(rr.height, viewH() * 0.42) } : rr;
   Object.assign(spot.style, { display: "block", left: `${r.left - 6}px`, top: `${r.top - 6}px`, width: `${r.width + 12}px`, height: `${r.height + 12}px` });
   const cw = card.offsetWidth || 340, ch = card.offsetHeight || 180;
   let left = r.right + 18, top = r.top + r.height / 2 - ch / 2;
-  if (left + cw > innerWidth - 12) { left = Math.min(r.left, innerWidth - cw - 12); top = r.bottom + 14; }
-  if (top + ch > innerHeight - 12) top = Math.max(12, r.top - ch - 14);
+  if (left + cw > viewW() - 12) { left = Math.min(r.left, viewW() - cw - 12); top = r.bottom + 14; }
+  if (top + ch > viewH() - 12) top = Math.max(12, r.top - ch - 14);
   left = Math.max(12, left);
   top = Math.max(Math.round(MASCOT_H * 0.8) + 2, top);   // kartın üstünde maskota yer kalsın
   card.style.left = `${left}px`;
