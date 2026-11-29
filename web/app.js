@@ -53,20 +53,12 @@ const SAMPLES = [
   ["Menü", "Save Game / Load Game / Settings / Return to Title"],
   ["Etiketli", "{i}Hey [mc]{/i}, did you see {color=#f00}that{/color}?"],
 ];
-const DEMO = [
-  ["Welcome to our tavern, hero!", "Meyhanemize hoş geldin, kahraman!", 0],
-  ["Press {0} to open the map.", "Haritayı açmak için {0} tuşuna bas.", 2],
-  ["{i}Are you sure, [mc]?{/i}", "{i}Emin misin, [mc]?{/i}", 0],
-  ["Quest complete! You earned \\C[3]50 gold\\C[0].", "Görev tamamlandı! \\C[3]50 altın\\C[0] kazandın.", 3],
-  ["New Game · Continue · Settings", "Yeni Oyun · Devam Et · Ayarlar", 1],
-  ["I never thought I'd see you again.", "Seni bir daha göreceğimi hiç düşünmemiştim.", 5, "Elena"],
-];
 const GLOSSARY_KINDS = [["general", "Genel"], ["rpgmaker", "RPG Maker"]];
 
 const S = {
   api: null, state: null, settings: {}, projects: [], providers: {}, models: {}, gpu: null, stats: null,
   busy: false, busyLabel: "", progress: null, status: null, analysis: null, lastLog: "",
-  slides: [], slide: 0, filter: "all", search: "", heroHover: false,
+  filter: "all", search: "",
   log: [], notifs: [], unread: 0, drawerTab: "notifs",
   provSel: null, editor: null, glossary: { kind: "general", rows: [], filter: "" },
 };
@@ -115,7 +107,7 @@ const HANDLERS = {
   analysis: (d) => { S.analysis = d; S.analysisError = null; renderAnalysis(); renderHero(); maybeGameTour(); },
   project: (p) => upsertProject(p),
   gpu: (g) => { S.gpu = g; renderEngineCard(); renderGpu(); },
-  stats: (st) => { S.stats = st; renderStats(); },
+  stats: (st) => { S.stats = st; },
   models: (m) => { S.models = m; renderModels(); renderProviders(); },
   backups: (list) => renderBackups(list),
   confirm: (d) => openConfirm(d),
@@ -146,11 +138,9 @@ async function boot(api) {
   I18N.set(S.ui.language, S.ui.dict);
   renderLangMenu();
   renderSelects();
-  buildSlides();
   renderHero();
   renderEngineCard();
   renderAnalysis();
-  renderStats();
   renderLibraries();
   renderScan();
   renderProviders();
@@ -170,7 +160,7 @@ async function boot(api) {
 function showPage(id) {
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === `page-${id}`));
   maybePageTour(id);
-  $$(".nav").forEach((n) => n.classList.toggle("active", n.dataset.page === id));
+  $$(".nav").forEach((n) => n.classList.toggle("active", n.dataset.page === id || n.dataset.also === id));
   $("#scroll").scrollTop = 0;
   renderProgress();
   if (id === "backups") loadBackups();
@@ -187,16 +177,6 @@ function showPage(id) {
 /* ── Vitrin ────────────────────────────────────────────────────────── */
 const activeProject = () => S.projects.find((p) => p.active) || null;
 
-function buildSlides() {
-  const current = S.slides[S.slide];
-  const active = activeProject();
-  const list = active ? [active] : [];
-  for (const p of S.projects) if (!p.active && list.length < 5) list.push(p);
-  S.slides = list.length ? list : [null];
-  const keep = current ? S.slides.findIndex((p) => p && keyOf(p.path) === keyOf(current.path)) : -1;
-  S.slide = keep >= 0 ? keep : 0;
-}
-
 function artFallback(p, withName = true) {
   const initial = `<div class="initial">${esc((p.title || "?").trim()[0] || "?")}</div>`;
   return withName ? `${initial}<div class="name">${esc(p.title)}</div><div class="eng">${esc(p.engine_label)}</div>` : initial;
@@ -210,28 +190,23 @@ function setArt(el, uri, p) {
 
 function renderHero() {
   if (!S.state) return;
-  const p = S.slides[S.slide];
-  const bg = $("#heroBg");
-  setBg(bg, p && p.hero ? p.hero : "");
-  bg.classList.toggle("fallback", !(p && p.hero));
-  $("#heroDemo").classList.toggle("hidden", !!p);
-  $("#heroSteps").classList.toggle("hidden", !!p);
+  const p = activeProject();
+  $("#hero").classList.toggle("empty", !p);
+  $("#heroIcon").classList.toggle("hidden", !!p);
+  $("#heroEngines").classList.toggle("hidden", !!p);
+  $("#heroTag").classList.toggle("hidden", !p);
   $("#heroPoster").classList.toggle("hidden", !p);
   const actions = $("#heroActions");
   const meta = $("#heroMeta");
 
   if (!p) {
-    setHero("Hoş geldin", "");
-    setText($("#heroTitle"), "Oyununu Türkçeye çevir.");
-    // Motorların tam listesi sağdaki demoda ve boş kütüphanedeki kutularda; burada kısa özet (satır taşmasın)
-    setHtml(meta, ["8 oyun motoru", "Altyazı ve JSON", "Ekran çevirisi (OCR)"].map((t) => `<span class="meta-chip">${t}</span>`).join(""));
-    setText($("#heroDesc"), "Oyun klasörünü seç; Capri motoru algılar, yedek alır ve tek tıkla çevirir.");
-    setHtml(actions, `<button class="cta" data-action="pick">${icon("plus")}Oyun ekle</button>
-                         <button class="ghost" data-page="guide">${icon("book")}Nasıl çalışır?</button>`);
+    setText($("#heroTitle"), "Oyununu buraya sürükle");
+    setHtml(meta, "");
+    setText($("#heroDesc"), "Capri oyunun motorunu tanır, değişecek dosyaların yedeğini alır ve tek tıkla çevirir.");
+    setHtml(actions, `<button class="cta" data-action="pick">${icon("plus")}Oyun klasörü seç</button>
+                         <button class="ghost" data-action="scan-now">${icon("search")}Bilgisayarımdaki oyunları bul</button>`);
     showHeroError(null);
-    startDemo();
   } else {
-    stopDemo();
     setArt($("#heroPoster"), p.poster, p);
     setText($("#heroTitle"), p.title);
     const isActive = !!p.active;
@@ -258,13 +233,7 @@ function renderHero() {
   const running = !!(p && p.active && (S.busy || S.analyzing));
   $("#heroProgress").classList.toggle("hidden", !running);
 
-  const multi = S.slides.length > 1 && !running;
-  $("#heroNav").classList.toggle("hidden", !multi);
-  if (multi) {
-    setHtml($("#heroDots"), S.slides.map((_, i) => `<button class="${i === S.slide ? "on" : ""}" data-slide="${i}"></button>`).join(""));
-    setText($("#heroCount"), `${S.slide + 1} / ${S.slides.length}`);
-  }
-  renderProgress();
+    renderProgress();
 }
 
 function setHero(tag, tone) {
@@ -398,8 +367,7 @@ function renderProgress() {
       : translating && S.stage && S.stage.key === "translate" && !(pr && pr.done) ? `<span class="hint">İlk sonuçlar bekleniyor; gelince süre netleşir.</span>` : ""));
   const ctaPct = $("#ctaPct");
   if (ctaPct) setText(ctaPct, pr ? `%${Math.floor(pr.pct)}` : "");
-  const slide = S.slides[S.slide];
-  const heroShowsIt = $("#page-studio").classList.contains("active") && slide && slide.active;
+  const heroShowsIt = $("#page-studio").classList.contains("active") && !!activeProject();
   $("#taskbar").classList.toggle("hidden", !S.busy || heroShowsIt);
   setText($("#taskLabel"), (S.stage && S.stage.label) || S.busyLabel || "İşlem");
   const left = facts.find(([k]) => k === "Kalan süre");
@@ -407,76 +375,6 @@ function renderProgress() {
 }
 /* İlerleme olayları arasında kalan/geçen süre saniye saniye akar. */
 setInterval(() => { if (S.busy && document.visibilityState === "visible") renderProgress(); }, 1000);
-
-function moveSlide(step) {
-  if (S.slides.length < 2) return;
-  S.slide = (S.slide + step + S.slides.length) % S.slides.length;
-  renderHero();
-}
-setInterval(() => {
-  if (!S.busy && !S.heroHover && !activeProject() && document.visibilityState === "visible" && $("#page-studio").classList.contains("active")) moveSlide(1);
-}, 9000);
-
-/* Hoş geldin: canlı çeviri animasyonu */
-let demoTimer = null;
-function highlightTags(text) {
-  return esc(text).replace(/(\{[^}]*\}|\[[^\]]*\]|\\C\[\d+\])/g, '<span class="tag">$1</span>');
-}
-function startDemo() {
-  if (demoTimer) return;
-  let item = 0;
-  const next = (ms) => { demoTimer = setTimeout(() => { item += 1; run(); }, ms); };
-  const run = () => {
-    const [src, tr, engine, speaker] = DEMO[item % DEMO.length];
-    $$("#demoEngines span").forEach((el, i) => el.classList.toggle("on", i === engine));
-    const ocr = !!speaker;
-    $("#demoCard").classList.toggle("hidden", ocr);
-    $("#demoOcr").classList.toggle("hidden", !ocr);
-    if (ocr) return runOcrDemo(src, tr, speaker, () => next(3200));
-    $("#demoSrc").innerHTML = highlightTags(src);
-    let n = 0;
-    const type = () => {
-      if (!demoTimer) return;
-      n += 1;
-      $("#demoTr").innerHTML = highlightTags(tr.slice(0, n)) + '<span class="caret"></span>';
-      if (n < tr.length) demoTimer = setTimeout(type, 34);
-      else next(2600);
-    };
-    demoTimer = setTimeout(type, 500);
-  };
-  demoTimer = setTimeout(run, 0);
-}
-/* Ekran çevirisi sahnesi: kısayol → alan seçimi → tarama → çeviri balonu */
-function runOcrDemo(src, tr, speaker, done) {
-  const box = $("#demoOcr");
-  box.className = "demo-ocr";
-  $("#docrName").textContent = speaker;
-  $("#docrSrc").textContent = src;
-  $("#docrTr").textContent = "";
-  $("#docrMs").textContent = "";
-  const stages = [["keys", 300], ["select", 1100], ["scan", 1500], ["pop", 900]];
-  let i = 0;
-  const step = () => {
-    if (!demoTimer) return;
-    if (i < stages.length) {
-      box.classList.add(stages[i][0]);
-      demoTimer = setTimeout(step, stages[i++][1]);
-      return;
-    }
-    $("#docrMs").textContent = "0,4 sn";
-    let n = 0;
-    const type = () => {
-      if (!demoTimer) return;
-      n += 2;
-      $("#docrTr").innerHTML = esc(tr.slice(0, n)) + '<span class="caret"></span>';
-      if (n < tr.length) demoTimer = setTimeout(type, 28);
-      else done();
-    };
-    type();
-  };
-  demoTimer = setTimeout(step, 200);
-}
-function stopDemo() { clearTimeout(demoTimer); demoTimer = null; }
 
 /* ── Kenar çubuğu motor kartı ──────────────────────────────────────── */
 function providerStatus(id) {
@@ -501,18 +399,12 @@ function renderEngineCard() {
   const title = S.state.model_labels[S.settings.model] || S.settings.model;
   $("#engineTitle").textContent = title;
   $("#engineTitle").title = title;
-  if (S.busy) setHtml($("#engineState"), `<span class="pill warn">${S.progress ? `%${Math.floor(S.progress.pct)}` : esc(S.busyLabel)}</span>`);
-  else {
-    const [text, tone] = providerStatus(S.settings.model);
-    setHtml($("#engineState"), `<span class="pill ${tone}">${esc(text)}</span>`);
-  }
-  const gpu = S.gpu ? `${S.gpu.name}${S.gpu.detail ? " · " + S.gpu.detail : ""}` : "—";
-  $("#engineGpu").textContent = gpu;
-  $("#engineGpu").title = gpu;
+  const [text, tone] = S.busy ? [S.progress ? `%${Math.floor(S.progress.pct)}` : (S.busyLabel || "İşlem"), "warn"]
+    : providerStatus(S.settings.model);
+  setText($("#engineState"), text);
+  $(".engine-chip").dataset.tone = tone || "";
   const o = S.ocr || {};
-  setHtml($("#engineOcr"), !o.available ? '<span class="pill warn">Kullanılamıyor</span>'
-    : o.pin_active ? '<span class="pill lime">Canlı</span>' : `<span class="pill ok">${esc(S.settings.ocr_hotkey || "Hazır")}</span>`);
-  $("#ocrDot").classList.toggle("hidden", !o.pin_active);
+    $("#ocrDot").classList.toggle("hidden", !o.pin_active);
   $("#libraryDot").classList.toggle("hidden", !((S.scan && S.scan.found && S.scan.found.length) || S.projects.some((p) => p.status === "translating")));
 }
 
@@ -557,7 +449,7 @@ function renderAnalysis() {
   const tile = (ic, label, value, sub, tone = "") => `<div class="an-tile ${tone}"><div class="an-label">${icon(ic)}${label}</div>
     <div class="an-value">${value}</div><div class="an-sub">${sub}</div></div>`;
   if (!active) {
-    setHtml(box, `<p class="an-empty">Oyun ekleyince satır sayısı, süre ve uyarılar burada görünür.</p>`);
+    setHtml(box, "");
     return;
   }
   if (S.analyzing) {
@@ -601,19 +493,7 @@ function renderAnalysis() {
     x.action ? `<button class="btn sm" data-action="${esc(x.action)}" ${S.busy ? "disabled" : ""}>${esc(x.action_label || "")}</button>` : ""}</div>`).join("");
   const tech = (a.notes || []).length ? `<details class="an-tech"><summary>Teknik ayrıntılar</summary>
     <ul class="notes">${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : "";
-  setHtml(box, `<div class="an-grid">${tiles}</div>${advice}${tech}`);
-}
-
-function renderStats() {
-  const st = S.stats || { translated: 0, lines: 0, written: 0 };
-  const tiles = [
-    ["gamepad", fmt(S.projects.length), "Proje"],
-    ["check", fmt(st.translated), "Çevrilen oyun"],
-    ["lines", fmt(st.lines), "Önbellekteki çeviri"],
-    ["sparkle", fmt(st.written), "Oyuna yazılan satır"],
-  ];
-  setHtml($("#stats"), tiles.map(([ic, v, l]) => `<div class="stat"><div class="stat-icon">${icon(ic)}</div>
-    <div><div class="stat-value num">${v}</div><div class="stat-label">${l}</div></div></div>`).join(""));
+  setHtml(box, `<div class="an-grid">${tiles}</div>${advice ? `<div class="an-list"><div class="an-list-title">Çeviriden önce bil</div>${advice}</div>` : ""}${tech}`);
 }
 
 /* ── Kütüphane ─────────────────────────────────────────────────────── */
@@ -622,7 +502,7 @@ function upsertProject(p) {
   if (p.active) S.projects.forEach((x) => { x.active = false; });
   if (i >= 0) S.projects[i] = { ...S.projects[i], ...p };
   else S.projects.unshift(p);
-  buildSlides(); later(renderHero); later(renderLibraries); later(renderEngineCard); later(renderStats);
+  later(renderHero); later(renderLibraries); later(renderEngineCard);
 }
 
 function filtered() {
@@ -632,49 +512,47 @@ function filtered() {
 }
 
 function filtersHtml() {
+  // Yalnızca kütüphanede bulunan motorlar gösterilir (boş filtreler satırı kalabalıklaştırmasın)
   return `<div class="filters">${ENGINE_FILTERS.map(([id, name]) => {
     const count = id === "all" ? S.projects.length : S.projects.filter((p) => p.engine === id).length;
-    return `<button class="filter ${S.filter === id ? "on" : ""}" data-filter="${id}">${name}<span>${count}</span></button>`;
+    return count || S.filter === id ? `<button class="filter ${S.filter === id ? "on" : ""}" data-filter="${id}">${name}<span>${count}</span></button>` : "";
   }).join("")}</div>`;
 }
 
 function cardHtml(p) {
   const art = p.poster ? `<div class="card-art" style="background-image:url('${p.poster}')"></div>`
     : `<div class="card-art art-fallback">${artFallback(p, false)}</div>`;
-  const [label, tone] = STATUS[p.status] || [p.engine_label, ""];
-  const badge = ["translated", "translating", "error", "paused"].includes(p.status) ? `<span class="card-badge ${tone}">${label}</span>` : "";
+  const [label, tone] = STATUS[p.status] || ["Yeni proje", ""];
   const meta = [p.engine_label, p.unique ? `${fmt(p.unique)} satır` : ""].filter(Boolean).join(" · ");
+  const pct = p.status === "paused" && p.paused_total ? Math.round((p.paused_done / p.paused_total) * 100) : null;
+  const queued = inQueue(p.path);
   return `<div class="card ${p.active ? "active" : ""}" data-action="open" data-path="${esc(p.path)}" title="${esc(p.path)}">
-    ${art}${badge}
-    <button class="card-remove" data-action="remove" data-path="${esc(p.path)}" title="Kütüphaneden kaldır">${icon("x")}</button>
-    ${p.status !== "translated" ? `<button class="card-queue ${inQueue(p.path) ? "on" : ""}" data-action="queue-add" data-path="${esc(p.path)}" title="${inQueue(p.path) ? "Toplu çeviri sırasında" : "Toplu çeviri sırasına ekle"}">${icon(inQueue(p.path) ? "check" : "play")}</button>` : ""}
-    <div class="card-info"><div class="card-title">${esc(p.title)}</div><div class="card-meta">${esc(meta)}</div></div></div>`;
+    ${art}
+    <div class="card-body">
+      <div class="card-title">${esc(p.title)}</div>
+      <div class="card-meta">${esc(meta)}</div>
+      <div class="card-status ${tone}"><i></i>${esc(label)}${pct !== null ? ` · %${pct}` : ""}</div>
+      ${pct !== null ? `<div class="bar card-bar"><i style="width:${pct}%"></i></div>` : ""}
+    </div>
+    <div class="card-tools">
+      ${p.status !== "translated" ? `<button class="card-queue ${queued ? "on" : ""}" data-action="queue-add" data-path="${esc(p.path)}" title="${queued ? "Toplu çeviri sırasında" : "Toplu çeviri sırasına ekle"}">${icon(queued ? "check" : "play")}</button>` : ""}
+      <button class="card-remove" data-action="remove" data-path="${esc(p.path)}" title="Kütüphaneden kaldır">${icon("x")}</button>
+    </div></div>`;
 }
-
-const ADD_CARD = `<button class="card add" data-action="pick"><span class="plus">${icon("plus")}</span>Oyun ekle</button>`;
-const ENGINE_INTRO = `<div class="engines-intro">${[
-  ["Ren'Py", "Görsel romanlar: .rpy/.rpyc/.rpa, otomatik Türkçe font yaması."],
-  ["Unity", "Metin dosyaları, Utage, I2 ve Unity Localization, Naninovel; gerekirse BepInEx köprüsü."],
-  ["Unreal Engine", "UE4/UE5 .locres tabloları (.pak ve IoStore içinde de); çeviri ~mods yaması olur."],
-  ["RPG Maker", "MV / MZ ve XP / VX / VX Ace, şifreli arşivler dahil; kontrol kodları korunur."],
-  ["TyranoScript · KiriKiri", "Japon görsel romanları: .ks senaryoları, seçenekler ve isimler."],
-  ["Godot 3 / 4", "Çeviri tabloları, sahne yazıları ve betik metinleri; oyuna dokunmayan yama."],
-  ["WOLF RPG", "Konuşmalar, seçenekler ve veritabanı; şifreli Data.wolf arşivleri de açılır."],
-  ["Altyazı · JSON", ".srt / .vtt / .ass altyazılar ve her türlü JSON dil dosyası."],
-].map(([t, d]) => `<div class="engine-tile"><span class="pill lime">Destekleniyor</span><div class="t">${t}</div><div class="d">${d}</div></div>`).join("")}</div>`;
 
 function renderLibraries() {
   const items = filtered();
   const empty = S.search ? `<div class="empty">“${esc(S.search)}” için sonuç yok.</div>` : "";
+  $("#homeLibrary").closest(".section").classList.toggle("hidden", !S.projects.length);
   if (!S.projects.length) {
-    setHtml($("#homeLibrary"), ENGINE_INTRO + `<button class="empty-cta" data-action="pick"><span class="plus">${icon("plus")}</span>
-      <span><b>Kütüphanen henüz boş</b><span>İlk oyununu ekle; motor otomatik algılanır, kapak görseli Steam'den gelir.</span></span>
-      <span class="btn lime">Oyun ekle</span></button>`);
+    setHtml($("#homeLibrary"), "");
+    setHtml($("#libFilters"), "");
     setHtml($("#fullLibrary"), `<div class="empty">Henüz proje yok. “Oyun ekle” ile ilk oyununu seç.</div>`);
     return;
   }
-  setHtml($("#homeLibrary"), filtersHtml() + (items.length ? `<div class="grid">${items.slice(0, 11).map(cardHtml).join("")}${ADD_CARD}</div>` : empty));
-  setHtml($("#fullLibrary"), filtersHtml() + (items.length ? `<div class="grid">${items.map(cardHtml).join("")}${ADD_CARD}</div>` : empty));
+  setHtml($("#homeLibrary"), `<div class="grid">${S.projects.slice(0, 6).map(cardHtml).join("")}</div>`);
+  setHtml($("#libFilters"), filtersHtml());
+  setHtml($("#fullLibrary"), items.length ? `<div class="grid">${items.map(cardHtml).join("")}</div>` : empty);
 }
 
 async function selectProject(p) {
@@ -684,7 +562,6 @@ async function selectProject(p) {
   S.taskError = null;
   S.analysisError = null;
   upsertProject(p);
-  S.slide = 0;
   renderHero(); renderAnalysis();
   showPage("studio");
 }
@@ -953,9 +830,10 @@ function renderProviders() {
   const card = (p) => {
     const [st, tone] = providerStatus(p.id);
     return `<button class="prov ${sel === p.id ? "sel" : ""}" data-prov="${p.id}">
-      ${providerOf(S.settings.model) === p.id ? '<span class="prov-star">Varsayılan</span>' : ""}
-      <div class="prov-icon">${p.short}</div><div class="prov-name">${esc(p.title)}</div>
-      <div class="prov-tag">${esc(p.tag)}</div><span class="pill ${tone}">${esc(st)}</span></button>`;
+      <span class="prov-icon">${p.short}</span>
+      <span class="prov-main"><span class="prov-name">${esc(p.title)}${providerOf(S.settings.model) === p.id ? '<span class="prov-star">Varsayılan</span>' : ""}</span>
+        <span class="prov-tag">${esc(p.tag)}</span></span>
+      <span class="prov-state ${tone}">${esc(st)}</span></button>`;
   };
   $("#providerGrid").innerHTML = [["cloud", "Bulut"], ["local", "Bilgisayarında"]].map(([g, label]) =>
     `<div class="prov-group">${label}</div>${PROVIDERS.filter((p) => p.group === g).map(card).join("")}`).join("");
@@ -1526,7 +1404,7 @@ async function setUiLanguage(code, silent) {
   S.ui.language = res.language;
   I18N.set(res.language, res.dict);
   Object.assign(S.settings, res.settings);
-  syncSettingsUi(); renderEngineCard(); renderHero(); renderAnalysis(); renderStats(); renderLangMenu();
+  syncSettingsUi(); renderEngineCard(); renderHero(); renderAnalysis(); renderLangMenu();
   if (!res.ok && res.error) toast({ title: res.error, tone: "warn", icon: "alert" });
   else if (res.target_changed && !silent) {
     const target = (S.state.target_languages || []).find((l) => l.code === res.settings.target);
@@ -1560,7 +1438,7 @@ function openConfirm({ id, title, text }) {
 
 /* ── Olaylar ───────────────────────────────────────────────────────── */
 document.addEventListener("click", async (ev) => {
-  const el = ev.target.closest("[data-page],[data-action],[data-filter],[data-slide],[data-sample],[data-win],[data-prov],[data-gkind],[data-gdel],[data-notif-action],[data-tab]");
+  const el = ev.target.closest("[data-page],[data-action],[data-filter],[data-sample],[data-win],[data-prov],[data-gkind],[data-gdel],[data-notif-action],[data-tab]");
   if (!el) return;
   if (el.dataset.win) { call({ min: "win_minimize", max: "win_maximize", close: "win_close" }[el.dataset.win]); return; }
   if (el.dataset.notifAction) {
@@ -1576,7 +1454,6 @@ document.addEventListener("click", async (ev) => {
   if (el.dataset.tab) { S.drawerTab = el.dataset.tab; renderDrawer(); return; }
   if (el.dataset.page) { showPage(el.dataset.page); return; }
   if (el.dataset.filter) { S.filter = el.dataset.filter; renderLibraries(); return; }
-  if (el.dataset.slide) { S.slide = Number(el.dataset.slide); renderHero(); return; }
   if (el.dataset.sample) { $("#txInput").value = SAMPLES[Number(el.dataset.sample)][1]; runTranslate(true); return; }
   if (el.dataset.prov) { S.provSel = el.dataset.prov; renderProviders(); return; }
   if (el.dataset.gkind) { S.glossary.kind = el.dataset.gkind; loadGlossary(); return; }
@@ -1592,7 +1469,7 @@ document.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       await call("remove_project", path);
       S.projects = S.projects.filter((p) => keyOf(p.path) !== keyOf(path));
-      buildSlides(); renderHero(); renderLibraries();
+      renderHero(); renderLibraries();
       break;
     case "scan-now": call("scan_games", true); break;
     case "queue-toggle": S.queueOpen = !S.queueOpen || !!((S.queue || {}).items || []).length; renderQueue(); break;
@@ -1791,16 +1668,8 @@ $("#glossarySave").addEventListener("click", async () => {
   loadGlossary();
 });
 
-$("#heroPrev").addEventListener("click", () => moveSlide(-1));
-$("#heroNext").addEventListener("click", () => moveSlide(1));
-$("#hero").addEventListener("mouseenter", () => { S.heroHover = true; });
-$("#hero").addEventListener("mouseleave", () => { S.heroHover = false; });
 $("#bellBtn").addEventListener("click", () => toggleDrawer(undefined, "notifs"));
 $("#drawerClose").addEventListener("click", () => toggleDrawer(false));
-$("#openFolderBtn").addEventListener("click", () => {
-  const p = activeProject();
-  if (p) call("open_path", p.path); else toast({ title: "Önce bir proje aç", tone: "warn" });
-});
 $("#refreshBackups").addEventListener("click", loadBackups);
 /* Metin çevirici etkileşimleri */
 $("#txGo").addEventListener("click", () => runTranslate(true));
@@ -1867,6 +1736,17 @@ $("#memoryToggle").addEventListener("change", (e) => updateSettings({ memory: e.
 $("#namesToggle").addEventListener("change", (e) => updateSettings({ auto_names: e.target.checked }));
 $("#ocrSpeakToggle").addEventListener("change", (e) => updateSettings({ ocr_speak: e.target.checked }));
 $("#updateBtn").addEventListener("click", () => openUpdate(!(S.update && S.update.available)));
+/* Açılır menüler (Editör'deki dışa / içe aktar): düğmeyle açılır, dışarı ya da bir seçeneğe tıklayınca kapanır */
+document.addEventListener("click", (e) => {
+  const opener = e.target.closest("[data-menu]");
+  $$(".pop-menu").forEach((m) => { if (!opener || m.id !== opener.dataset.menu) m.classList.add("hidden"); });
+  if (opener) $(`#${opener.dataset.menu}`).classList.toggle("hidden");
+}, true);
+$("#advToggle").addEventListener("click", () => {
+  const open = $("#advPanel").classList.toggle("hidden") === false;
+  $("#advToggle").setAttribute("aria-expanded", String(open));
+  $("#advToggle").classList.toggle("open", open);
+});
 
 const search = $("#searchInput");
 search.addEventListener("input", () => { S.search = search.value; renderLibraries(); });
@@ -1874,14 +1754,10 @@ search.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { const first = filtered()[0]; if (first) openProject(first.path); }
   if (e.key === "Escape") { search.value = ""; S.search = ""; renderLibraries(); search.blur(); }
 });
-search.addEventListener("focus", () => {
-  if (!$("#page-library").classList.contains("active") && !$("#page-studio").classList.contains("active")) showPage("library");
-});
 
 document.addEventListener("keydown", (e) => {
-  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   const k = e.key.toLowerCase();
-  if (e.ctrlKey && k === "k") { e.preventDefault(); search.focus(); search.select(); }
+  if (e.ctrlKey && k === "k") { e.preventDefault(); showPage("library"); search.focus(); search.select(); }
   else if (e.ctrlKey && k === "o") { e.preventDefault(); pickFolder(); }
   else if (e.ctrlKey && k === "b") { e.preventDefault(); toggleDrawer(undefined, "notifs"); }
   else if (e.ctrlKey && k === "s" && $("#page-editor").classList.contains("active")) {
@@ -1890,7 +1766,6 @@ document.addEventListener("keydown", (e) => {
     if (save && S.editor && Object.keys(S.editor.dirty || {}).length) save.click();
   }
   else if (e.key === "Escape") toggleDrawer(false);
-  else if (!typing && $("#page-studio").classList.contains("active") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) moveSlide(e.key === "ArrowLeft" ? -1 : 1);
 });
 document.addEventListener("dblclick", (e) => { if (e.target.closest(".titlebar") && !e.target.closest("button")) call("win_maximize"); });
 setInterval(() => {
@@ -1923,15 +1798,15 @@ if (window.pywebview && window.pywebview.api) boot(window.pywebview.api);
 const TOURS = {
   intro: { flag: "tour_done", steps: [
     [null, "Capri'ye hoş geldin", "Capri oyunları Türkçeye (ve başka dillere) çeviren bir araç. Bir dakikada neyin nerede olduğunu gösterelim."],
-    ['.toplinks [data-action="pick"]', "Oyun ekle", "Oyunun klasörünü seç. Capri oyunun motorunu kendisi tanır ve çevrilecek metinleri bulur."],
+    [() => $('#heroActions [data-action="pick"]') || $('.nav[data-page="library"]'), "Oyun ekle", "Oyunun klasörünü seç. Capri oyunun motorunu kendisi tanır ve çevrilecek metinleri bulur."],
     ['.nav[data-page="studio"]', "Stüdyo", "Seçili oyunun özeti: kaç satır var, ne kadar sürer. “Çeviriyi başlat” önce yedek alır, sonra çevirir."],
     ['.nav[data-page="library"]', "Kütüphane", "Eklediğin bütün oyunlar. Birkaç oyunu sıraya ekleyip teker teker çevirtebilirsin."],
-    ['.nav[data-page="editor"]', "Çeviri Editörü", "Çevirileri satır satır okuyup düzeltirsin. Sorunlu olabilecek satırlar turuncu işaretlenir."],
+    ['.nav[data-page="editor"]', "Editör", "Çevirileri satır satır okuyup düzeltirsin. Sorunlu olabilecek satırlar turuncu işaretlenir."],
     ['.nav[data-page="backups"]', "Yedekler", "Her çeviriden önce oyunun orijinal dosyaları saklanır; tek tıkla eski hâline dönersin."],
-    ['.nav[data-page="providers"]', "Sağlayıcılar", "Çeviriyi yapan yapay zekâyı seçtiğin yer. Gemini, OpenAI gibi bulut motorları için API anahtarı eklenir."],
-    ['.nav[data-page="models"]', "Yerel Modeller", "İnternetsiz ve ücretsiz çeviri. Bilgisayarına önerilen modeli indirip “Kullan” demen yeterli."],
-    ['.nav[data-page="ocr"]', "Ekran Çevirisi", "Dosyası çevrilemeyen oyunlarda ekrandaki yazıyı okuyup anında çevirir. Kısayol: Ctrl+Shift+T."],
-    [".engine-card", "Aktif motor", "Şu an hangi motorla çevrildiğini ve hazır olup olmadığını buradan görürsün."],
+    ['.nav[data-page="providers"]', "Çeviri motorları", "Çeviriyi yapan yapay zekâyı seçtiğin yer. Gemini, OpenAI gibi bulut motorları için API anahtarı eklenir."],
+    ['.nav[data-page="models"]', "Yerel modeller", "İnternetsiz ve ücretsiz çeviri. Bilgisayarına önerilen modeli indirip “Kullan” demen yeterli."],
+    ['.nav[data-page="ocr"]', "Ekran çevirisi", "Dosyası çevrilemeyen oyunlarda ekrandaki yazıyı okuyup anında çevirir. Kısayol: Ctrl+Shift+T."],
+    [".engine-chip", "Aktif motor", "Şu an hangi motorla çevrildiğini ve hazır olup olmadığını buradan görürsün."],
     [null, "Hazırsın", "İlk oyununu ekleyerek başlayabilirsin. Bu turu istediğin zaman Rehber sayfasından yeniden açabilirsin."],
   ] },
   game: { flag: "game_tour_done", page: "studio", steps: [
@@ -1939,8 +1814,7 @@ const TOURS = {
     ["#analysisPanel", "Analiz", "Kaç satır çevrileceği, tahmini süre ve maliyet burada. Font ya da şifreli dosya gibi bir sorun varsa uyarısı da burada çıkar."],
     ["#targetSelect", "Diller", "Hedef dil Türkçe seçili. Kaynak dili çoğu zaman olduğu gibi bırakabilirsin; Capri kendisi algılar."],
     ["#modelSelect", "Çeviri motoru", "Çeviriyi yapacak yapay zekâ. Anahtarın yoksa Yerel Modeller sayfasından internetsiz bir model indirip burada seçebilirsin."],
-    [() => $("#backupToggle") && $("#backupToggle").closest(".opt"), "Yedek", "Açık kalsın: çeviriden önce oyunun değişecek dosyaları saklanır, beğenmezsen tek tıkla geri dönersin."],
-    [() => $("#qualityToggle") && $("#qualityToggle").closest(".opt"), "Kalite editörü", "İstersen açabilirsin: çeviri bitince İngilizce kalan ya da yapay duran satırları bir sohbet modeli yeniden düzeltir."],
+    ["#advToggle", "Gelişmiş ayarlar", "Yedek, kalite editörü ve bildirim gibi seçenekler burada. Yedek açık kalsın: beğenmezsen oyunu tek tıkla eski hâline döndürürsün."],
     ['#heroActions [data-action="translate"]', "Çeviriyi başlat", "Hazır olunca bu düğmeye bas. İlerleme burada görünür; durdurursan kaldığı yerden, yeniden ödemeden devam eder."],
     ['.nav[data-page="editor"]', "Bittikten sonra", "Çeviri Editörü'nde satırları okuyup düzeltebilir, değişiklikleri oyuna uygulayabilirsin."],
     ['.nav[data-page="backups"]', "Geri dönmek istersen", "Yedekler sayfasından oyunu tek tıkla orijinal hâline döndürürsün. İyi çeviriler!"],
@@ -1961,9 +1835,10 @@ const MASCOT_SAY = {
 // Adım başlığına göre poz ("tur:başlık" önce, sonra yalnız başlık); listede olmayan adımlarda kurallar devreye girer
 const MASCOT_STEP = {
   "Capri'ye hoş geldin": "selam", "Oyun ekle": "oyun", "Stüdyo": "sunum", "Kütüphane": "kutular",
-  "Çeviri Editörü": "kalem", "Yedekler": "kalkan", "Sağlayıcılar": "fis", "Yerel Modeller": "cip",
-  "Ekran Çevirisi": "kadraj", "Aktif motor": "ayarlar", "Hazırsın": "zipla",
-  "Oyunun hazır": "oyun", "Analiz": "buyutec", "Diller": "dunya", "Çeviri motoru": "fis", "Yedek": "kalkan",
+  "Editör": "kalem", "Çeviri Editörü": "kalem", "Yedekler": "kalkan", "Çeviri motorları": "fis", "Sağlayıcılar": "fis",
+  "Yerel modeller": "cip", "Yerel Modeller": "cip", "Ekran çevirisi": "kadraj", "Ekran Çevirisi": "kadraj",
+  "Aktif motor": "ayarlar", "Hazırsın": "zipla", "Gelişmiş ayarlar": "ayarlar",
+  "Oyunun hazır": "oyun", "Analiz": "buyutec", "Diller": "dunya", "Çeviri motoru": "fis",
   "Kalite editörü": "kalem", "Çeviriyi başlat": "dugme", "Bittikten sonra": "nasil", "Geri dönmek istersen": "geri",
   "Toplu çeviri": "liste", "Oyun tarama": "durbun", "Turuncu satırlar": "buyutec", "Yama ve tablo": "paket",
   "Geri yükleme": "geri", "Sözlük": "nasil", "Nasıl çalışır?": "cevirelim", "İpucu": "ampul",
@@ -2241,7 +2116,7 @@ const PAGE_TOURS = {
     ["#editorBody", "Çeviri Editörü", "Çeviri Editörü yapılmış çevirileri satır satır gösterir: solda orijinal, sağda çeviri. Bir satıra tıklayıp düzeltebilirsin."],
     ["#editorBody", "Turuncu satırlar", "Turuncu satırlar incelenmeli: çevrilmemiş, etiketi bozuk, terimi eksik ya da metin kutusuna sığmayabilecek satırlar. Nedeni satırın yanında yazar."],
     ["#editorBody", "Nasıl kullanılır?", "Düzeltmelerini “Oyuna uygula” ile yaz; bu işlem API harcamaz. “İncelenmelileri düzelt” turuncu satırları bir sohbet modeline toplu düzelttirir."],
-    ['#page-editor [data-action="export-patch"]', "Yama ve tablo", "Çevirini yama dosyası (.capripatch) ya da tablo (CSV) olarak dışa aktarıp paylaşabilir, başkasının yamasını içe aktarabilirsin."],
+    ['#page-editor [data-menu="ioMenu"]', "Yama ve tablo", "Çevirini yama dosyası (.capripatch) ya da tablo (CSV) olarak dışa aktarıp paylaşabilir, başkasının yamasını içe aktarabilirsin."],
   ],
   backups: [
     ["#backupList", "Yedekler", "Capri her çeviriden önce oyunun değişecek dosyalarını yedekler. Yedekler burada tarih sırasıyla listelenir."],

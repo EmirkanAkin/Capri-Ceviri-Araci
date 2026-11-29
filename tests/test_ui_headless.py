@@ -124,8 +124,10 @@ def test_every_page_renders_without_javascript_errors(ui):
     assert ui.js("__errs") == []
     ui.js("document.querySelector('[data-page=\"providers\"]').click()")
     assert ui.js("[...document.querySelectorAll('.prov-group')].map(e => e.textContent)") == ["Bulut", "Bilgisayarında"]
-    assert "Ekran (OCR)" in ui.js("document.querySelector('#heroMeta') ? document.querySelector('#heroMeta').textContent : ''") \
-        or ui.js("S.slides.length") > 0
+    ui.js("showPage('studio')")
+    assert ui.js("document.querySelector('#hero').classList.contains('empty')"), "proje yokken Stüdyo bırakma alanını gösterir"
+    assert "Ren'Py" in ui.js("document.querySelector('#heroEngines').textContent")
+    assert ui.js("!!document.querySelector('#heroActions [data-action=\"pick\"]')")
 
 
 def test_english_interface_leaves_no_turkish_text_on_screen(ui):
