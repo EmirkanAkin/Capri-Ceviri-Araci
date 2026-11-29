@@ -20,10 +20,15 @@
   eklenir; her değişiklik tek tıkla geri alınır.
 - **Bulut ya da internetsiz:** Gemini, OpenAI, Claude, DeepL ve 11 bulut motoru daha; ya da bilgisayarında çalışan
   yerel modeller.
-- **Düzelt ve paylaş:** Editör sorunlu satırları işaretler, başka modellerle karşılaştırır; çevirini yama olarak
-  paylaşırsın.
-- **Ekran çevirisi:** Dosyası çevrilemeyen oyunlarda ekrandaki yazıyı okur; altyazılar canlı çevrilir.
-- **Sade arayüz ve maskot:** Her şey tek bir sol menüde. Maskot Capri ilk açılışta ve her sayfada yol gösterir.
+- **Önce dene:** Büyük oyunlarda ilk 300 satırı çevirip oyunda bak, beğenirsen kaldığı yerden devam et. Karma
+  motorda kısa menü satırları yerel modelle çevrilir, ücret düşer.
+- **Düzelt ve paylaş:** Editör sorunlu ve tutarsız satırları işaretler, toplu bul-değiştir yapar, başka modellerle
+  karşılaştırır. Çevirini yama olarak, Capri'si olmayan arkadaşın için de tek zip olarak paylaşırsın; çeviri belleği
+  TMX olarak dışa aktarılır.
+- **Ekran çevirisi:** Dosyası çevrilemeyen oyunlarda ekrandaki yazıyı okur. Oyun penceresini seçersen yalnız o
+  okunur ve altyazının yeri kendiliğinden bulunur.
+- **Sade arayüz ve maskot:** Her şey tek bir sol menüde; koyu / açık tema, yazı boyutu ve klavyeyle tam kullanım.
+  Maskot Capri ilk açılışta ve her sayfada yol gösterir.
 
 ## İndir
 1. **[Capri-win64.zip](https://github.com/EmirkanAkin/Capri-Ceviri-Araci/releases/latest/download/Capri-win64.zip)**

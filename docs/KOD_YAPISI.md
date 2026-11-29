@@ -53,7 +53,7 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `standalone_patch.py` | Capri'siz yama: değişen/eklenen dosyalar + uygulama ve geri alma betikleri (zip) |
 | `font_preview.py` | Font önizlemesi: hedef dilin örnek satırı oyunun fontuyla (ve yedek fontla) |
 | `fallback_font.py` | Eksik harfler için yedek font (Noto Sans): sabit sürümden doğrulamalı indirme |
-| `ocr.py` | Ekran çevirisi (OCR), pencere takibi |
+| `ocr.py` | Ekran çevirisi (OCR), pencere takibi, pencere seçip yalnız onu yakalama, altyazı alanını bulma |
 | `subtitles.py` | Altyazı dosyaları (.srt, .vtt, .ass) |
 
 **Oyun motorları** — her motorun `engine_*.py` dosyası analiz, çıkarma ve yazmayı yürütür; yanındaki modüller dosya

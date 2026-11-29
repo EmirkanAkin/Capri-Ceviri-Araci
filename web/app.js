@@ -2092,7 +2092,6 @@ function playMascotFx(m) {
   fig.classList.add(MASCOT_FX[S.mascotFx]);
   say.classList.add("in");
   mascotBurst(m);
-  mascotTalk(m);
 }
 
 function placeMascot(c, t, follow, pose) {
@@ -2101,7 +2100,6 @@ function placeMascot(c, t, follow, pose) {
     $("#tour").insertAdjacentHTML("beforeend", `<div class="mascot" id="tourMascot" data-tour="mascot" title="Capri" tabindex="0" role="button" aria-label="Capri">
       <div class="m-fig"><img class="m-img" alt="" draggable="false"></div><div class="m-say"></div></div>`);
     m = $("#tourMascot");
-    mascotBlinkLoop();
   }
   const W = MASCOT_W, H = MASCOT_H;
   let mx, my, flip = false;
@@ -2131,59 +2129,7 @@ function placeMascot(c, t, follow, pose) {
 
 function preloadMascot() {
   if (S.mascotLoaded) return;
-  const names = [...Object.keys(MASCOT_SAY), ...mascotFrames()];
-  S.mascotLoaded = names.map((k) => { const i = new Image(); i.src = `mascot/${k}.webp`; return i; });
-}
-
-/* Göz kırpma ve konuşma: web/mascot/<poz>_blink.webp (gözü kapalı) ve <poz>_talk.webp (ağzı açık) olan pozlar ara ara
-   göz kırpar, söz balonu açılınca konuşur. Hangi karelerin olduğunu Python bildirir (olmayan dosya istenmez); karesi
-   olmayan poz olduğu gibi durur. Yer değiştirmeyen kare geçişi olduğu için "hareketi azalt" ayarında da çalışır. */
-const mascotFrames = () => (S.state && S.state.mascot_frames) || [];
-
-function mascotFrame(pose, kind) {
-  return mascotFrames().includes(`${pose}_${kind}`) ? `mascot/${pose}_${kind}.webp` : "";
-}
-
-function showMascotFrame(m, pose, src) {
-  if (m.dataset.pose === pose) m.querySelector(".m-img").src = src || `mascot/${pose}.webp`;
-}
-
-function mascotBlinkLoop() {
-  clearTimeout(S.mascotBlink);
-  if (!mascotFrames().length) return;
-  S.mascotBlink = setTimeout(() => {
-    const m = $("#tourMascot");
-    if (!m) return;
-    const pose = m.dataset.pose, blink = mascotFrame(pose, "blink");
-    if (blink && !m.dataset.talking) {
-      showMascotFrame(m, pose, blink);
-      setTimeout(() => { if (!m.dataset.talking) showMascotFrame(m, pose); }, 150);
-    }
-    mascotBlinkLoop();
-  }, 2400 + Math.random() * 2600);
-}
-
-function mascotTalk(m) {
-  clearInterval(S.mascotTalk);
-  delete m.dataset.talking;
-  const pose = m.dataset.pose, talk = mascotFrame(pose, "talk");
-  if (!talk) return;
-  let n = 0;
-  m.dataset.talking = "1";
-  S.mascotTalk = setInterval(() => {
-    if (m.dataset.pose !== pose || ++n > 7) {
-      clearInterval(S.mascotTalk);
-      delete m.dataset.talking;
-      showMascotFrame(m, pose);
-      return;
-    }
-    showMascotFrame(m, pose, n % 2 ? talk : "");
-  }, 130);
-}
-
-function stopMascotLife() {
-  clearTimeout(S.mascotBlink);
-  clearInterval(S.mascotTalk);
+  S.mascotLoaded = Object.keys(MASCOT_SAY).map((k) => { const i = new Image(); i.src = `mascot/${k}.webp`; return i; });
 }
 
 function startTour(name = "intro") {
@@ -2201,7 +2147,6 @@ function endTour() {
   const name = S.tourName || "intro";
   const flag = TOURS[name].flag;
   S.tour = null;
-  stopMascotLife();
   const el = $("#tour");
   if (el) el.remove();
   if (flag) { if (!S.settings[flag]) updateSettings({ [flag]: true }); return; }

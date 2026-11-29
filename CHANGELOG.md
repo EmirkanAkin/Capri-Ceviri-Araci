@@ -21,9 +21,39 @@
   lisanslı Noto Sans ekleniyor ve yalnızca eksik harflerde kullanılıyor; oyunun kendi fontu aynen kalıyor. Godot 4
   bunu zaten kendisi yapıyor.
 
-### Maskot
-- **Göz kırpma ve konuşma:** `web/mascot/` klasörüne bir pozun gözü kapalı (`<poz>_blink.webp`) ve ağzı açık
-  (`<poz>_talk.webp`) hâlleri konunca Capri o pozda ara ara göz kırpıyor, söz balonu açılınca konuşuyor.
+### Çeviri
+- **Deneme çevirisi:** Büyük oyunlarda (600+ satır) "Önce 300 satır dene" düğmesi: ilk 300 satır çevrilip oyuna
+  yazılıyor, kalanı kaynak dilde kalıyor. Oyunda bakıp beğenirsen "Kaldığı yerden devam et" ile sürüyor; çevrilenler
+  yeniden ödenmiyor. Ücret onayı denemede sorulmuyor.
+- **Karma motor (Gelişmiş ayarlar):** Bulut motoru seçiliyken kısa arayüz satırları (menü, düğme, eşya adı) yüklü
+  yerel modelle (OPUS ya da NLLB), diyaloglar seçili yapay zekâyla çevriliyor. Süre ve ücret düşüyor.
+- **Bağlam her motorda:** Yapay zekâya önceki satırlar (kim konuşuyor, ne oldu) artık Unity, Unreal, RPG Maker,
+  Godot ve diğer motorlarda da gönderiliyor; zamirler ve hitaplar daha tutarlı.
+
+### Editör
+- **Tutarsız sekmesi:** Aynı kaynak cümlenin farklı çevrildiği satırlar gruplanıyor; birini seçince hepsi aynı
+  karşılığa getiriliyor.
+- **Bul ve değiştir:** Bütün çevirilerde toplu değiştirme (büyük/küçük harf ve tam kelime seçenekli). Önce kaç satırın
+  değişeceği önizleniyor; `{i}`, `[mc]` gibi oyun etiketlerine dokunulmuyor.
+- **TMX:** Çeviri belleği standart TMX olarak dışa / içe aktarılıyor; etiketleri bozan satırlar içe alınmıyor.
+- **Capri'siz yama:** Çeviri tek bir zip olarak dışa aktarılıyor. Capri'si olmayan arkadaşın `Yamayi_uygula.cmd`'ye
+  çift tıklıyor; değişen dosyaların orijinali yedekleniyor, `Geri_al.cmd` oyunu eski hâline döndürüyor.
+- **Font önizlemesi:** Analizde hedef dilin örnek satırı oyunun kendi fontuyla çiziliyor; fontta olmayan harfler
+  yedek fontla gösteriliyor.
+
+### Ekran çevirisi
+- **Oyun penceresini seçme:** Pencere listeden seçilince alan yalnız o pencerenin görüntüsünden okunuyor; üstüne
+  bildirim ya da başka pencere gelse de çeviri karışmıyor.
+- **Altyazıyı bul:** Seçilen pencerede diyalog kutusu / altyazı kendiliğinden bulunup canlı izlemeye alınıyor; görev
+  yazıları, hızlı menü ve göstergeler alana girmiyor.
+
+### Görünüm ve erişilebilirlik
+- **Açık tema ve yazı boyutu:** Başlık çubuğundaki güneş simgesinden koyu / açık / sistem teması ve dört yazı boyutu.
+  Bütün sayfalarda iki temada da metin kontrastı ve büyük yazıda tur kartı ile maskotun pencerede kalması testle
+  denetleniyor.
+- **Klavyeyle tam kullanım:** Kütüphane kartları ve maskot Tab ile odaklanıp Enter ile açılıyor; görünür odak halkası;
+  tur açılınca odak "İleri"de, Esc turu kapatıyor. Tıklanabilen her öğenin odaklanabilir ve adlı olduğu testle
+  denetleniyor.
 
 ## [1.0.10] - 2026-11-29
 ### Çeviri kalitesi
