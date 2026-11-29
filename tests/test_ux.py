@@ -914,6 +914,63 @@ def test_gemini_daily_quota_stops_with_clear_error(tmp_path, monkeypatch):
     assert len(calls) < 40, "kota dolunca sonsuz denemeye girmemeli"
 
 
+def _gemini_with_keys(monkeypatch, rejected):
+    """Gerçek iş parçacıklarıyla sahte Gemini: `rejected` içindeki anahtarlar 403 PERMISSION_DENIED döner."""
+    import io
+    import threading
+    import urllib.error
+    import engine_renpy as er
+    import providers
+    used = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def urlopen(req, timeout):
+        key = req.headers.get("X-goog-api-key")
+        used.append(key)
+        threading.Event().wait(0.003)          # gerçek istek gibi biraz sürer: işçiler kuyruğu paylaşır
+        if key in rejected:
+            body = json.dumps({"error": {"code": 403, "status": "PERMISSION_DENIED",
+                                         "message": "The Gemini API free tier is not available for this project."}})
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(body.encode()))
+        items = json.loads(json.loads(req.data)["contents"][0]["parts"][0]["text"].split("liste:\n", 1)[1])
+        reply = {"candidates": [{"content": {"parts": [{"text": json.dumps([f"TR {i}" for i in items])}]}}]}
+        return Resp(json.dumps(reply).encode())
+
+    monkeypatch.setattr(er.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(er, "load_gemini_api_keys", lambda: ["k1", "k2", "k3"])
+    monkeypatch.setattr(er.time, "sleep", lambda s: None)
+    monkeypatch.setattr(providers, "gemini_model_order", lambda *a: ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"])
+    monkeypatch.setattr(providers, "note_gemini_success", lambda m: None)
+    monkeypatch.setattr(er, "_write_cache_file", lambda *a, **k: None)
+    return er, used
+
+
+def test_gemini_rejected_key_is_dropped_and_others_finish_its_work(tmp_path, monkeypatch):
+    """Ücretsiz katmanı kapanan anahtar (403) bırakılır; partiler ortak kuyruktan diğer anahtarlarla bitirilir.
+    Eskiden bu anahtarın işçileri her partiyi model × tur × satır satır bölerek ~8,5 dk'da çevirmeden geçiyordu."""
+    er, used = _gemini_with_keys(monkeypatch, {"k2"})
+    lines, cache, logs = [f"line {i}" for i in range(600)], {}, []
+    er.translate_with_gemini(lines, cache, tmp_path / "c.json", "k1", log=logs.append)
+    assert all(cache[l] == f"TR {l}" for l in lines), "hiçbir satır kaynak metinle kalmamalı"
+    assert used.count("k2") <= 4, "reddedilen anahtar her işçide en çok bir kez denenir"
+    assert sum("2. Gemini API anahtarı reddedildi" in l and "PERMISSION_DENIED" in l for l in logs) == 1
+
+
+def test_gemini_all_keys_rejected_stops_with_clear_error(tmp_path, monkeypatch):
+    import user_errors
+    er, used = _gemini_with_keys(monkeypatch, {"k1", "k2", "k3"})
+    with pytest.raises(er.GeminiKeyRejected) as raised:
+        er.translate_with_gemini([f"l{i}" for i in range(200)], {}, tmp_path / "c.json", "k1", log=lambda s: None)
+    assert user_errors.describe_error(raised.value)["title"] == "API anahtarı kabul edilmedi"
+    assert len(used) <= 12, "beklemek düzelmez: hemen durmalı"
+
+
 # ── Yol haritası: maliyet, sözlük, oyna, kalite, yazı tipi ───────────────────
 def test_cost_estimate_for_paid_providers_only():
     from progress import estimate_cost
@@ -1168,3 +1225,12 @@ def test_whats_new_is_written_for_this_or_the_next_version():
     as_tuple = lambda v: tuple(int(x) for x in v.split("."))  # noqa: E731
     assert build.whats_new_version() == app_modern.WHATS_NEW_VERSION
     assert as_tuple(app_modern.WHATS_NEW_VERSION) >= as_tuple(app_modern.APP_VERSION)
+
+
+def test_mascot_frames_lists_only_extra_frames_of_existing_poses(tmp_path, monkeypatch):
+    folder = tmp_path / "mascot"
+    folder.mkdir()
+    for name in ("selam", "selam_blink", "selam_talk", "bak", "yok_talk", "notes"):
+        (folder / f"{name}.webp").write_bytes(b"RIFF")
+    monkeypatch.setattr(app_modern, "WEB_DIR", tmp_path)
+    assert app_modern.mascot_frames() == ["selam_blink", "selam_talk"]

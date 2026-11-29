@@ -2176,6 +2176,20 @@ def translate_with_gemini(
         model_order = fast_gemini_models([], "auto")
     log(f"Gemini modelleri: {', '.join(model_order)}")
     _logged_exhausted: set[str] = set()   # "kota doldu" her model için bir kez yazılır (iş parçacığı başına değil)
+    dead_keys: set[int] = set()            # 401/403 veren anahtarlar: bu çeviride bir daha kullanılmaz (tüm işçiler)
+    _logged_notes: set[str] = set()
+
+    def _log_once(key: str, text: str) -> None:
+        if key not in _logged_notes:
+            _logged_notes.add(key)
+            log(text)
+
+    def _error_reason(body: str) -> str:
+        try:
+            err = json.loads(body)["error"]
+            return f"{err.get('status', '')}: {err.get('message', '')}"[:140]
+        except Exception:
+            return body[:140]
 
     def _make_worker(start_key: int):
         """Her iş parçacığı kendi anahtarı, model sırası ve kota durumuyla çalışır."""
@@ -2187,6 +2201,17 @@ def translate_with_gemini(
         tried_keys: set[int] = set()
         # Geçici hata (dakikalık 15-RPM hız sınırı veya 503) — 15 sn sonra tekrar açılır
         temp_failed: dict[str, float] = {}
+
+        def _usable_key() -> None:
+            """Bu işçinin anahtarı reddedildiyse çalışan bir sonrakine geç; hiçbiri kalmadıysa çeviri durur."""
+            alive = [i for i in range(len(api_keys)) if i not in dead_keys]
+            if not alive:
+                raise GeminiKeyRejected("Gemini API anahtarlarının hiçbiri kabul edilmedi (PERMISSION_DENIED / HTTP 403). "
+                                        "Çeviri motorları sayfasından anahtarları kontrol et.")
+            if active_key_idx[0] in dead_keys:
+                active_key_idx[0] = alive[start_key % len(alive)]
+                quota_exhausted.clear()
+                temp_failed.clear()
 
         def _get_candidates() -> list[str]:
             now = time.monotonic()
@@ -2217,7 +2242,10 @@ def translate_with_gemini(
                 return []
 
             bad_answers = 0
-            for attempt in range(4):
+            attempt = 0
+            while attempt < 4:
+                attempt += 1
+                _usable_key()
                 candidates = _get_candidates()
                 if not candidates:
                     # Tüm modeller geçici hız sınırında (RPM) — 5 sn nefes al ve tekrar dene
@@ -2229,8 +2257,9 @@ def translate_with_gemini(
                         candidates = [m for m in all_models if m not in quota_exhausted]
                         if not candidates:
                             tried_keys.add(active_key_idx[0])
-                            if len(tried_keys) < len(api_keys):
-                                active_key_idx[0] = (active_key_idx[0] + 1) % len(api_keys)
+                            left = [i for i in range(len(api_keys)) if i not in tried_keys and i not in dead_keys]
+                            if left:
+                                active_key_idx[0] = left[0]
                                 quota_exhausted.clear()
                                 temp_failed.clear()
                                 log(f"Bilgi: günlük kota doldu, {active_key_idx[0] + 1}. API anahtarına geçildi.")
@@ -2238,6 +2267,7 @@ def translate_with_gemini(
                             else:
                                 raise GeminiQuotaExhausted("Gemini günlük kotası (RESOURCE_EXHAUSTED) tüm anahtarlarda doldu.")
 
+                switched = False
                 for model_name in candidates:
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
                     req = urllib.request.Request(
@@ -2282,6 +2312,15 @@ def translate_with_gemini(
                             or "limit: 20" in body.lower()
                         )
 
+                        if e.code in (401, 403) or "api_key_invalid" in body.lower():
+                            # Anahtar reddedildi (ör. projede ücretsiz katman kapandı): model değiştirmek işe yaramaz.
+                            # Eskiden her model × 4 tur denenip parti satır satır bölünüyordu (40 satır ≈ 8,5 dk boşa).
+                            dead_keys.add(active_key_idx[0])
+                            _log_once(f"key{active_key_idx[0]}", f"Uyarı: {active_key_idx[0] + 1}. Gemini API anahtarı reddedildi "
+                                      f"(HTTP {e.code} {_error_reason(body)}). Bu çeviride diğer anahtarlarla devam ediliyor.")
+                            _usable_key()
+                            switched = True
+                            break
                         if is_daily_limit:
                             quota_exhausted.add(model_name)
                             if model_name not in _logged_exhausted:
@@ -2291,6 +2330,7 @@ def translate_with_gemini(
                         elif e.code == 429:
                             # Dakikalık hız sınırı: modeli kalıcı öldürme, kısa nefes aldır
                             temp_failed[model_name] = time.monotonic()
+                            _log_once(f"429{model_name}", f"Bilgi: {model_name} dakikalık hız sınırına takıldı; kısa bekleyip devam ediyor.")
                             _notice("Gemini hız sınırına takıldı; birkaç saniye bekleyip devam ediyor.")
                             time.sleep(3)
                             continue
@@ -2305,14 +2345,21 @@ def translate_with_gemini(
                         elif e.code in (400, 404):
                             # Model yok ya da bu isteği desteklemiyor → bu çalıştırmada bir daha deneme
                             quota_exhausted.add(model_name)
+                            _log_once(f"{e.code}{model_name}", f"Uyarı: {model_name} kullanılamıyor (HTTP {e.code} {_error_reason(body)}).")
                             continue
                         else:
+                            _log_once(f"{e.code}{model_name}", f"Uyarı: {model_name} HTTP {e.code} {_error_reason(body)}")
                             continue
                     except Exception as error:
                         temp_failed[model_name] = time.monotonic()
                         if "timed out" in str(error).lower():
+                            _log_once(f"timeout{model_name}", f"Uyarı: {model_name} {GEMINI_TIMEOUT} sn içinde yanıt vermedi; başka modelle deneniyor.")
                             _notice("Gemini geç yanıt veriyor; başka bir modelle deneniyor.")
+                        else:
+                            _log_once(f"err{model_name}", f"Uyarı: {model_name} isteği başarısız: {error}")
                         continue
+                if switched:
+                    attempt -= 1          # anahtar değişimi deneme hakkı yemez
             return None
 
         def _translate_subchunk(items: list[str]) -> dict[str, str]:
@@ -2342,7 +2389,7 @@ def translate_with_gemini(
                     s0 = str(items[0]) if items[0] is not None else ""
                     failed.add(s0)
                     return {s0: s0}
-            except GeminiQuotaExhausted:
+            except (GeminiQuotaExhausted, GeminiKeyRejected):
                 raise
             except Exception as err:
                 log(f"Uyarı: Parça çevirisinde hata ({err}), kaynak metin korundu.")
@@ -2382,8 +2429,7 @@ def translate_with_gemini(
             if done < total:
                 time.sleep(0.8)
     else:
-        # Birden fazla API anahtarı: her anahtar kendi iş parçacığında, kendi kota
-        # durumuyla ve sabit bir parti diliminde (i, i+W, i+2W…) çalışır.
+        # Birden fazla API anahtarı: her işçi kendi anahtarı ve kota durumuyla çalışır, partileri ortak kuyruktan alır.
         import queue
         import threading
 
@@ -2392,11 +2438,17 @@ def translate_with_gemini(
         stop = threading.Event()
         errors: list[BaseException] = []
 
+        todo: "queue.SimpleQueue[list[str]]" = queue.SimpleQueue()
+        for chunk in chunks:
+            todo.put(chunk)
+
         def _worker(index: int) -> None:
             try:
                 translate_chunk = _make_worker(index)
-                for chunk in chunks[index::workers]:
-                    if stop.is_set():
+                while not stop.is_set():
+                    try:
+                        chunk = todo.get_nowait()   # ortak kuyruk: işi biten işçi yavaş kalanın payını da alır
+                    except queue.Empty:
                         break
                     results.put((chunk, translate_chunk(chunk)))
                     time.sleep(0.8)
@@ -2466,6 +2518,10 @@ def gemini_blocked(res_data: dict) -> bool:
 
 class GeminiQuotaExhausted(RuntimeError):
     """Tüm anahtarların tüm modelleri günlük kotada: devam etmenin anlamı yok, çeviri durdurulur."""
+
+
+class GeminiKeyRejected(RuntimeError):
+    """Hiçbir anahtar kabul edilmedi (401/403): beklemek düzeltmez, kullanıcı anahtarı değiştirmeli."""
 
 
 # Uygulamanın ilerleme paneline kısa durum notu iletir (ör. "hız sınırı: kısa bekleme")

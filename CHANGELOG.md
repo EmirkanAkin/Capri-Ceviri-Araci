@@ -1,5 +1,17 @@
 # Capri — Değişim Günlüğü
 
+## [Yayımlanmadı]
+### Düzeltmeler
+- **Gemini: reddedilen anahtar çeviriyi kilitlemiyor.** Google bir anahtarın projesinde ücretsiz katmanı kapatınca
+  (HTTP 403 PERMISSION_DENIED) o anahtarın istekleri her model ve her turda yeniden deneniyor, parti satır satır
+  bölünüyordu: 40 satır yaklaşık 8,5 dakikada çevrilmeden geçiyor, çeviri donmuş görünüyordu. Artık reddedilen anahtar
+  ilk hatada bırakılıyor, günlüğe bir kez yazılıyor ve iş diğer anahtarlarla sürüyor; hiçbiri çalışmıyorsa çeviri
+  "API anahtarı kabul edilmedi" uyarısıyla hemen duruyor.
+- **Paralel Gemini çevirisi ortak kuyrukla:** Partiler işçilere baştan bölünmüyor; işini bitiren işçi yavaş kalanın
+  payını alıyor.
+- **Sessiz beklemeler günlükte:** Hız sınırı, zaman aşımı ve kullanılamayan model artık teknik günlüğe (her model için
+  bir kez) yazılıyor.
+
 ## [1.1.0] - 2026-11-30
 ### Yeni arayüz
 - **Sade düzen:** Üst çubuk kalktı; her şey gruplanmış tek bir sol menüde (Çeviri, Araçlar, Motorlar). Dil,

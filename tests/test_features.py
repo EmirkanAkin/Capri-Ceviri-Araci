@@ -121,6 +121,7 @@ def test_gemini_parallel_workers_use_all_keys(tmp_path, monkeypatch):
 
     def fake_urlopen(req, timeout=0):
         used.append(req.headers.get("X-goog-api-key"))
+        threading.Event().wait(0.003)          # gerçek istek gibi biraz sürer: işçiler ortak kuyruğu paylaşır
         prompt = json.loads(req.data)["contents"][0]["parts"][0]["text"]
         return Resp(json.loads(prompt[prompt.index("\n[") + 1:]))
 
