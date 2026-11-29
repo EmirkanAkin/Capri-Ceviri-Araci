@@ -1,6 +1,6 @@
 # Capri — Değişim Günlüğü
 
-## [Yayımlanmadı]
+## [1.1.1] - 2026-11-30
 ### Maskot
 - **Göz kırpıyor ve konuşuyor:** Selam, bak, nasıl, çevirelim, dikkat ve başardık pozlarında Capri ara ara göz
   kırpıyor, söz balonu açılınca ağzı açılıp kapanıyor. Bu altı pozun çizimi yenilendi; kareler aynı çizimden

@@ -1257,4 +1257,8 @@ EN = {
     "Font önizlemesi: harflerin oyunun fontunda nasıl görüneceğini gör": "Font preview: see how the letters will look in the game's font",
     "Ekran çevirisi: oyun penceresini seç, altyazının yerini kendisi bulsun": "Screen translation: pick the game window and it finds the subtitles itself",
     "RPG Maker MV eklenti komutları ve Godot 3 için yedek font": "RPG Maker MV plugin commands and a fallback font for Godot 3",
+    "Gemini: kabul edilmeyen API anahtarı artık çeviriyi kilitlemiyor": "Gemini: a rejected API key no longer stalls the translation",
+    "Durdur düğmesi çeviriyi hemen durduruyor": "The Stop button now stops the translation right away",
+    "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor": "RPG Maker MV: the fallback font is added to every font in the game",
+    "Maskot Capri göz kırpıyor ve konuşuyor": "Capri the mascot now blinks and talks",
 }
