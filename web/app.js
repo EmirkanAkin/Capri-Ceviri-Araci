@@ -566,7 +566,7 @@ function cardHtml(p) {
   const meta = [p.engine_label, p.unique ? `${fmt(p.unique)} satır` : ""].filter(Boolean).join(" · ");
   const pct = p.status === "paused" && p.paused_total ? Math.round((p.paused_done / p.paused_total) * 100) : null;
   const queued = inQueue(p.path);
-  return `<div class="card ${p.active ? "active" : ""}" data-action="open" data-path="${esc(p.path)}" title="${esc(p.path)}">
+  return `<div class="card ${p.active ? "active" : ""}" data-action="open" data-path="${esc(p.path)}" title="${esc(p.path)}" tabindex="0" role="button" aria-label="${esc(p.title)}">
     ${art}
     <div class="card-body">
       <div class="card-title">${esc(p.title)}</div>
@@ -1927,7 +1927,9 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();      // editörde Ctrl+S: değişiklikleri kaydet
     saveEditor();
   }
-  else if (e.key === "Escape") toggleDrawer(false);
+  else if (e.key === "Escape") { if (S.tour != null) endTour(); else toggleDrawer(false); }
+  else if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute && e.target.getAttribute("role") === "button"
+           && e.target.tagName !== "BUTTON") { e.preventDefault(); e.target.click(); }    // kart gibi düğme olmayan öğeler
 });
 document.addEventListener("dblclick", (e) => { if (e.target.closest(".titlebar") && !e.target.closest("button")) call("win_maximize"); });
 setInterval(() => {
@@ -2076,7 +2078,7 @@ function playMascotFx(m) {
 function placeMascot(c, t, follow, pose) {
   let m = $("#tourMascot");
   if (!m) {
-    $("#tour").insertAdjacentHTML("beforeend", `<div class="mascot" id="tourMascot" data-tour="mascot" title="Capri">
+    $("#tour").insertAdjacentHTML("beforeend", `<div class="mascot" id="tourMascot" data-tour="mascot" title="Capri" tabindex="0" role="button" aria-label="Capri">
       <div class="m-fig"><img class="m-img" alt="" draggable="false"></div><div class="m-say"></div></div>`);
     m = $("#tourMascot");
     mascotBlinkLoop();
@@ -2206,7 +2208,7 @@ function renderTour(follow = false) {   // follow: kaydırma/boyut değişimi; y
       ${last ? "" : `<button class="btn tour-skip" data-tour="skip">Atla</button>`}
       ${S.tour ? `<button class="btn" data-tour="back">Geri</button>` : ""}
       <button class="btn lime" data-tour="next">${last ? (S.tourName === "intro" ? "Başla" : "Anladım") : "İleri"}</button></div>`;
-  if (!follow) { card.classList.remove("in"); void card.offsetWidth; card.classList.add("in"); }
+  if (!follow) { card.classList.remove("in"); void card.offsetWidth; card.classList.add("in"); card.querySelector('[data-tour="next"]').focus({ preventScroll: true }); }
   if (!target) {
     spot.style.display = "none";
     box.classList.add("center");
@@ -2257,7 +2259,6 @@ document.addEventListener("click", (e) => {
   if (act === "next") { if (S.tour >= steps.length - 1) return endTour(); S.tour += 1; }
   renderTour();
 });
-document.addEventListener("keydown", (e) => { if (S.tour != null && e.key === "Escape") endTour(); });
 addEventListener("resize", () => renderTour(true));
 $("#scroll").addEventListener("scroll", () => { if (S.tour != null) renderTour(true); }, { passive: true });
 // Tur katmanı arkadaki menüleri kilitler; tekerlek yine sayfayı kaydırır (başlık çubuğu katmanın dışında kalır)
@@ -2320,7 +2321,7 @@ function renderTourButtons() {
   for (const page of Object.keys(PAGE_TOURS)) {
     const title = $(`#page-${page} .section-title`);   // başlık metni yeniden yazılabildiği için düğme yanına konur
     if (!title || (title.nextElementSibling && title.nextElementSibling.classList.contains("tour-help"))) continue;
-    title.insertAdjacentHTML("afterend", `<button class="sq tour-help" data-action="page-tour" data-which="${page}" title="Bu sayfayı tanıt">?</button>`);
+    title.insertAdjacentHTML("afterend", `<button class="sq tour-help" data-action="page-tour" data-which="${page}" title="Bu sayfayı tanıt" aria-label="Bu sayfayı tanıt">?</button>`);
   }
 }
 

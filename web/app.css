@@ -903,3 +903,8 @@ label.set-row { cursor: pointer; }
 .view-menu { min-width: 190px; }
 .view-menu button.on { color: var(--accent-text); font-weight: 600; }
 .an-font-row img { border-radius: 8px; padding: 4px 8px; background: #1b1c1f; }
+
+/* Klavye: görünür odak halkası (fareyle tıklayınca görünmez) */
+:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.card:focus-visible, .prov:focus-visible, .nav:focus-visible { outline-offset: -2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--focus-line); outline-offset: 0; }
