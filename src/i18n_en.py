@@ -1270,4 +1270,6 @@ EN = {
     "ortak olaya verilen metin": "text passed to common events",
     "komut": "command",
     "metin dosyası": "text file",
+    "Yeni metin bulma motoru: oyunlarda gözden kaçan metinler de çevriliyor": "New text finder: texts that used to be missed in games are translated too",
+    "Çeviriden sonra oyunda kaynak dilde kalan cümleler bildiriliyor": "After translating, Capri reports sentences still left in the source language",
 }
