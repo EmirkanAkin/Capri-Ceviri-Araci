@@ -62,7 +62,7 @@ biçimlerini okur.
 | Motor | Modüller |
 |---|---|
 | Ren'Py | `engine_renpy.py` |
-| RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rpgm_fonts.py` (MV / MZ yedek font) |
+| RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rpgm_fonts.py` (MV / MZ yedek font), `rpgm_scripts.py` (eklenti dosyalarındaki sahne metinleri) |
 | Unity | `engine_unity.py`, `unity_typed.py`, `unity_i2.py`, `unity_localization.py`, `unity_naninovel.py`, `unity_utage.py`, `unity_bepinex.py`, `bepinex_installer.py` |
 | Unreal | `engine_unreal.py`, `unreal_pak.py` |
 | Godot | `engine_godot.py`, `godot_formats.py`, `godot_script.py` |

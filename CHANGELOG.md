@@ -10,6 +10,15 @@
   kırpıyor, söz balonu açılınca ağzı açılıp kapanıyor. Bu altı pozun çizimi yenilendi; kareler aynı çizimden
   üretildiği için geçişte figür kaymıyor.
 
+### Oyun motorları
+- **RPG Maker MV / MZ: eklenti dosyalarındaki sahneler.** Bazı oyunlar savaş ve olay sahnelerini veri dosyalarına
+  değil `js/plugins` altındaki eklenti dosyalarına yazıyor; bunlar hiç çevrilmiyordu (bir oyunda 81 dosyada 24 bin
+  satır). Artık konuşma, seçenek ve hareket başlıkları çevriliyor; kodun geri kalanına dokunulmuyor, yazılan dosya
+  yeniden okunup denetleniyor. `_HERO_`, `_ENEMY_` gibi yer tutucular ve `\wm` gibi kısa kodlar korunuyor.
+- **Daha önce çevrilmiş oyun:** Capri'nin kütüphanesi bilmese de (ör. yeni bir kurulum) oyun dosyaları Capri'nin
+  orijinal yedeğinden farklıysa "Çevir" önce orijinalleri geri koyuyor; Türkçe metin bir daha çevrilmiyor. Yeni
+  sürümün değiştirdiği, eski yedekte olmayan dosyalar da orijinal yedeğe ekleniyor; Yedekler'den dönüş tam oluyor.
+
 ### Düzeltmeler
 - **RPG Maker MV: yedek font ilk çizimde de görünüyor.** Oyun metni tuvale çizildiği için tarayıcı yedek fontu ancak
   harf ilk istendiğinde yüklüyordu; ilk çizimde ı, ğ, ş boş kalıyor, tuval de sonradan yenilenmiyordu. Artık

@@ -26,6 +26,8 @@ PROTECTED_RPGM = re.compile(
     r"|\\[{}]"
     r"|\\[<>]"
     r"|\\[.!|^$]"
+    r"|\\[A-Za-z]+(?![A-Za-z\[<])"        # köşeli parantezsiz eklenti kodları (\wm, \ws)
+    r"|(?<![A-Za-z0-9])_[A-Z][A-Z0-9]*_(?![A-Za-z0-9])"   # sahne yer tutucuları (_HERO_, _ENEMY_)
     r"|<[^>]+>"
     r"|\\[Ff]\[[^\]]+\]"
     r"|\\[Xx]\[[^\]]+\]"
@@ -39,8 +41,8 @@ PROTECTED_RPGM = re.compile(
 # ayrı düzenlenebilir. İçinde kod olan adlara (\name[\V[4]]) dokunulmaz.
 RPGM_SPEAKER = re.compile(r"^(\s*\\name\[)([^\]\\\r\n]+)(\]\s*)(.*)$", re.IGNORECASE | re.DOTALL)
 RPGM_EXTRA_INSTRUCTION = (
-    "RPG Maker metinleri: ters bölüyle başlayan kodları (\\C[3], \\V[1], \\N[1], \\pop<1>, \\!, \\., \\|) ve %1, %2 "
-    "yer tutucularını harfi harfine koru. Köşeli parantez içindeki sıradan kelimeler ([Axe], [Accessories] gibi) etiket "
+    "RPG Maker metinleri: ters bölüyle başlayan kodları (\\C[3], \\V[1], \\N[1], \\pop<1>, \\!, \\., \\|), %1, %2 "
+    "ve _HERO_, _ENEMY_ gibi alt çizgili yer tutucuları harfi harfine koru. Köşeli parantez içindeki sıradan kelimeler ([Axe], [Accessories] gibi) etiket "
     "değildir; onları da çevir. Tek başına gelen kısa metinler genellikle karakter adı ya da menü terimidir."
 )
 
@@ -324,6 +326,8 @@ def extract_texts_mv_mz(data_dir: Path, log: LogFn = print) -> List[ExtractedTex
                 log(f"Hata {json_file.name} okumasında: {str(e)}")
 
     extracted += extract_plugin_texts(data_dir, log)
+    from rpgm_scripts import extract_script_texts
+    extracted += extract_script_texts(data_dir, log)      # eklenti dosyalarındaki sahne metinleri
     return extracted
 
 
@@ -748,6 +752,11 @@ def write_translations_mv_mz(
         changed_count += write_plugin_translations(data_dir, translations, log)
     except Exception as e:      # eklenti dosyası beklenmedik biçimdeyse diğer çeviriler yine yazılmış olur
         log(f"plugins.js yazılırken hata: {e}")
+    try:
+        from rpgm_scripts import write_script_translations
+        changed_count += write_script_translations(data_dir, translations, log)
+    except Exception as e:
+        log(f"Eklenti dosyalarındaki sahne metinleri yazılırken hata: {e}")
     return changed_count
 
 

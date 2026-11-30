@@ -33,7 +33,7 @@ import paths
 paths.harden_stdio()
 
 import providers as prov
-from backup_system import create_game_backup, list_game_backups, restore_game_backup
+from backup_system import add_to_backup, capri_changed, create_game_backup, list_game_backups, restore_game_backup
 from engine_common import Glossary, TranslationCache, TranslationCancelled, cache_file_for, interjection_only, localize_interjection
 from languages import get_all_source_languages, get_all_target_languages
 TARGET_CODES = {c for _l, c in get_all_target_languages()}
@@ -2270,7 +2270,9 @@ class CapriBridge:
                 "Ücretli çeviri", f"Bu çeviri {MODEL_LABELS[s['model']]} hesabından yaklaşık {cost['usd']:.2f} $ tutabilir "
                 f"({_n(plan['pending'])} satır). Devam edilsin mi?"):
             return
-        if current.get("status") == "translated" and not self._prepare_retranslation(game):
+        written_before = current.get("status") == "translated" or (
+            current.get("status") != "paused" and self._capri_changed(game))
+        if written_before and not self._prepare_retranslation(game):
             return
         self._library.upsert(game["root"], status="translating", model=s["model"], target=s["target"])
         self._translating = True
@@ -2475,9 +2477,18 @@ class CapriBridge:
             return False
         if in_place:
             self._stage("backup", "Orijinal dosyalar geri yükleniyor")
-            self._restore_originals(game)
-            game.update(info=None, texts=None, skip_backup=True)
+            game.update(info=None, texts=None, skip_backup=True, restored_from=self._restore_originals(game))
         return True
+
+    def _capri_changed(self, game: Dict[str, Any]) -> bool:
+        """Kütüphane bilmese de (ör. yeni kurulum) oyun dosyaları Capri'nin orijinal yedeğinden farklı mı."""
+        if game["type"] not in ("unity", "rpgmaker", "godot", "wolf", *KAG_ENGINES):
+            return False
+        backups = [b for b in list_game_backups(Path(game["root"])) if b.engine == game["type"]]
+        try:
+            return bool(backups) and capri_changed(backups[-1], Path(game["root"]))
+        except (OSError, ValueError):
+            return False
 
     def _cjk_font(self, target: str, info: Any) -> Optional[Path]:
         """Çince/Japonca/Korece: oyunun fontu desteklemiyorsa izin alıp açık kaynak Noto Sans indirir."""
@@ -2593,6 +2604,8 @@ class CapriBridge:
         if pg.get("names_scanned"):
             return []
         try:
+            if game.get("info") is None:       # baştan çeviride orijinaller geri konunca bilgi yeniden okunur
+                game["info"] = detect_any_game_type(game["root"])[1]
             names = self._character_names(game)
         except Exception as exc:
             self._log(f"Karakter adları taranamadı: {exc}")
@@ -2937,20 +2950,12 @@ class CapriBridge:
             game["texts"] = None
         if rgss and not self._rgss_loose(info):
             raise UserError(f"{info.version_label}: çevrilecek veri dosyası bulunamadı.")
+        files, created = self._rpgm_backup_files(info)
         if self._want_backup(game):
             self._stage("backup", "Orijinal dosyalar yedekleniyor")
-            pattern = f"*{RGSS_EXT[info.engine_type]}" if rgss else "*.json"
-            files = sorted(info.data_dir.glob(pattern))
-            created: List[Path] = []
-            if not rgss:
-                from engine_rpgmaker import plugins_file
-                files += [plugins_file(info.data_dir)] if plugins_file(info.data_dir).is_file() else []
-                font = self._rpgm_font_status(info)
-                if font and font["missing"] and not font["fixed"]:     # yedek font eklenecek: geri alınabilsin
-                    import rpgm_fonts
-                    extra, created = rpgm_fonts.backup_paths(info)
-                    files += [p for p in extra if p.is_file() and p not in files]
             create_game_backup(info.root, "rpgmaker", files, log=self._log, created=created)
+        elif game.get("restored_from"):         # orijinal yedekte olmayan, bu sürümde değişecek dosyalar eklenir
+            add_to_backup(game["restored_from"], info.root, files, self._log, created)
         self._stage("prepare", "Oyunun metinleri hazırlanıyor")
         texts = game["texts"] if game["texts"] is not None else self._rpgm_extract(info)
         self._safely(lambda: self._save_fit(game, text_fit.rpgm_limits(texts, info.data_dir, info.engine_type)))
@@ -2993,6 +2998,23 @@ class CapriBridge:
         except Exception:   # noqa: BLE001 — font denetimi analizi engellemesin
             traceback.print_exc()
             return None
+
+    def _rpgm_backup_files(self, info: Any) -> Tuple[List[Path], List[Path]]:
+        """(yedeklenecek dosyalar, Capri'nin ekleyeceği dosyalar): veri, plugins.js, sahne metinli eklentiler, yedek font."""
+        from engine_rpgmaker import RGSS_EXT, plugins_file
+        rgss = info.engine_type in RGSS_EXT
+        files = sorted(info.data_dir.glob(f"*{RGSS_EXT[info.engine_type]}" if rgss else "*.json"))
+        created: List[Path] = []
+        if not rgss:
+            from rpgm_scripts import script_files
+            files += [plugins_file(info.data_dir)] if plugins_file(info.data_dir).is_file() else []
+            files += script_files(info.data_dir)
+            font = self._rpgm_font_status(info)
+            if font and font["missing"] and not font["fixed"]:     # yedek font eklenecek: geri alınabilsin
+                import rpgm_fonts
+                extra, created = rpgm_fonts.backup_paths(info)
+                files += [p for p in extra if p.is_file() and p not in files]
+        return files, created
 
     def _rpgm_font_fix(self, info: Any) -> None:
         """Fontta olmayan harfler için yedek font; indirilemezse çeviri yine de yazılmış olur (uyarı verilir)."""
@@ -3682,7 +3704,7 @@ class CapriBridge:
                              "ayrıntı Teknik günlükte.", "warn", "alert")
         return changed
 
-    def _restore_originals(self, game: Dict[str, Any]) -> None:
+    def _restore_originals(self, game: Dict[str, Any]) -> Any:
         backups = [b for b in list_game_backups(Path(game["root"])) if b.engine == game["type"]]
         changed_at = (self._library.get(game["root"]) or {}).get("files_changed_at") or 0
         if changed_at:     # oyun güncellendi: önceki yedekler eski sürümün dosyaları, geri yüklenirse oyunu bozar
@@ -3692,6 +3714,7 @@ class CapriBridge:
         ok, _count, msg = restore_game_backup(backups[-1], Path(game["root"]), log=self._log)  # en eski = orijinal
         if not ok:
             raise (UserError if msg.startswith("Yedek doğrulanamadı") else RuntimeError)(msg)
+        return backups[-1]
 
     def _apply_unity(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
         from engine_unity import detect_unity_game, extract_texts_unity, write_translations_unity
@@ -3726,8 +3749,10 @@ class CapriBridge:
     def _apply_rpgmaker(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
         from engine_rpgmaker import (RGSS_EXT, detect_rpgmaker_game, join_speaker, write_translations_mv_mz,
                                      write_translations_vxace)
-        self._restore_originals(game)
+        backup = self._restore_originals(game)
         info = detect_rpgmaker_game(game["root"])
+        files, created = self._rpgm_backup_files(info)
+        add_to_backup(backup, info.root, files, self._log, created)
         originals = list(dict.fromkeys(t.original for t in self._rpgm_extract(info)))
         translations = {**cache, **join_speaker(originals, cache)}   # konuşmacı adı ve satır ayrı kayıtlı
         if info.engine_type in RGSS_EXT:

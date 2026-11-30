@@ -198,6 +198,65 @@ def list_game_backups(game_root: Path) -> List[BackupEntry]:
     return backups
 
 
+def add_to_backup(backup: BackupEntry, game_root: Path, files: Iterable[Path], log: LogFn = print,
+                  created: Iterable[Path] = ()) -> int:
+    """
+    Orijinal yedeğe, o yedek alınırken henüz değiştirilmeyen dosyaları ekler (ör. yeni sürümün çevirdiği eklenti
+    dosyaları). Yedekte zaten olan dosyalara dokunulmaz: onlar asıl orijinaldir. Eklenen dosya sayısı döner.
+    """
+    if backup.is_zip or not (backup.path / "manifest.json").is_file():
+        return 0
+    game_root = Path(game_root).resolve()
+    manifest_path = backup.path / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    known = {f["rel_path"] for f in manifest.get("files", [])}
+    known_created = set(manifest.get("created", []))
+    added = 0
+    for path in files:
+        path = Path(path)
+        try:
+            rel = str(path.resolve().relative_to(game_root)).replace("\\", "/")
+        except ValueError:
+            continue
+        if rel in known or rel in known_created or not path.is_file():
+            continue
+        dest = backup.path / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dest)
+        digest = quick_hash(path)
+        if quick_hash(dest) != digest:
+            dest.unlink(missing_ok=True)
+            raise OSError(f"Yedek doğrulanamadı: {rel} kopyası kaynağıyla aynı değil (disk dolu olabilir).")
+        size = path.stat().st_size
+        manifest.setdefault("files", []).append({"rel_path": rel, "size": size, "hash": digest})
+        manifest["file_count"] = manifest.get("file_count", 0) + 1
+        manifest["total_bytes"] = manifest.get("total_bytes", 0) + size
+        known.add(rel)
+        added += 1
+        log(f"  [YEDEK] {rel} ({size:,} bayt) → {backup.path.name}")
+    for path in created:
+        path = Path(path)
+        try:
+            rel = str(path.resolve().relative_to(game_root)).replace("\\", "/")
+        except ValueError:
+            continue
+        if not path.exists() and rel not in known_created and rel not in known:
+            manifest.setdefault("created", []).append(rel)
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return added
+
+
+def capri_changed(backup: BackupEntry, game_root: Path) -> bool:
+    """Oyun dosyaları bu (orijinal) yedekten farklı mı: Capri daha önce oyuna yazmış demektir."""
+    if backup.is_zip or not (backup.path / "manifest.json").is_file():
+        return False
+    game_root = Path(game_root).resolve()
+    manifest = json.loads((backup.path / "manifest.json").read_text(encoding="utf-8"))
+    if any((game_root / rel).exists() for rel in manifest.get("created", [])):
+        return True
+    return any(quick_hash(game_root / item["rel_path"]) != item.get("hash") for item in manifest.get("files", []))
+
+
 def verify_backup(backup: BackupEntry) -> List[str]:
     """Klasör yedeğini manifestle karşılaştırır; sorunlu dosyaların listesini döndürür (boş liste = sağlam).
     Manifesti olmayan eski yedekler ve zip yedekler doğrulanamaz; boş liste döner."""
