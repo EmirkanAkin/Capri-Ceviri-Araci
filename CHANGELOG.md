@@ -1,12 +1,6 @@
 # Capri — Değişim Günlüğü
 
 ## [Yayımlanmadı]
-### Düzeltmeler
-- **RPG Maker MV: yedek font ilk çizimde de görünüyor.** Oyun metni tuvale çizildiği için tarayıcı yedek fontu ancak
-  harf ilk istendiğinde yüklüyordu; ilk çizimde ı, ğ, ş boş kalıyor, tuval de sonradan yenilenmiyordu. Artık
-  `index.html`'e eklenen görünmez bir satır yedeği oyun açılırken yüklüyor (Yedekler'den geri alınabilir).
-
-## [1.1.1] - 2026-11-30
 ### Ayarlar
 - **Yetişkin (NSFW) sözlüğü varsayılan olarak açık.** Eski kurulumlarda güncellemeyle bir kez açılıyor; sonra
   kapatan için kapalı kalıyor.
@@ -17,6 +11,13 @@
   üretildiği için geçişte figür kaymıyor.
 
 ### Düzeltmeler
+- **RPG Maker MV: yedek font ilk çizimde de görünüyor.** Oyun metni tuvale çizildiği için tarayıcı yedek fontu ancak
+  harf ilk istendiğinde yüklüyordu; ilk çizimde ı, ğ, ş boş kalıyor, tuval de sonradan yenilenmiyordu. Artık
+  `index.html`'e eklenen görünmez bir satır yedeği oyun açılırken yüklüyor (Yedekler'den geri alınabilir).
+- **RPG Maker MV: eklentinin yeniden yüklediği fontlarda da yedek.** FontLoad gibi eklentiler açılışta aynı adlı fontu
+  yeniden tanımlayınca yedek eziliyordu; bazı Japonca fontlar ı, ş, ö, ç'yi boş çizimle tanımladığı için bu harfler
+  oyunda boş kalıyordu. `index.html`'e eklenen küçük bir betik, eklenti bir font yüklediği anda yedeği de o fontun
+  arkasına ekleyip yüklüyor.
 - **Gemini: reddedilen anahtar çeviriyi kilitlemiyor.** Google bir anahtarın projesinde ücretsiz katmanı kapatınca
   (HTTP 403 PERMISSION_DENIED) o anahtarın istekleri her model ve her turda yeniden deneniyor, parti satır satır
   bölünüyordu: 40 satır yaklaşık 8,5 dakikada çevrilmeden geçiyor, çeviri donmuş görünüyordu. Artık reddedilen anahtar

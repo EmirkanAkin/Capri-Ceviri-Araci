@@ -7,6 +7,10 @@ aynen kalır, yalnızca eksik harfler yedekten gelir. Okunamayan biçimlerde (.w
 Oyun metni tuvale (canvas) çizilir ve tarayıcı unicode-range'li yedeği ancak o harf ilk istendiğinde yükler: ilk çizim
 boş kalır, tuval de sonradan yenilenmez. Bu yüzden `index.html`'e görünmez bir satır eklenir; yedek, oyun açılırken
 her aile için yüklenmiş olur.
+Eklentiler (ör. FontLoad) açılışta `Graphics.loadFont` ile aynı adlı fontu yeniden tanımlayabilir. Sonra tanımlanan
+font öne geçer; bazı Japonca fontlar ı, ş, ö gibi harfleri boş çizimle tanımladığı için yedeğe hiç düşülmez. Bu yüzden
+`index.html`'e eklentilerden önce çalışan küçük bir betik eklenir: her `loadFont`'tan hemen sonra o aile için yedeği
+yeniden ekler ve yükler.
 MZ: `System.json` → `advanced.fallbackFonts` tarayıcının yedek font listesidir; boşsa "Verdana, sans-serif" yazılır.
 """
 from __future__ import annotations
@@ -25,6 +29,8 @@ MARK = "/* Capri: eksik harfler için yedek font (Noto Sans, OFL) */"
 MZ_FALLBACK = "Verdana, sans-serif"
 PRELOAD_MARK = "<!-- Capri: yedek fontu oyun açılırken yükler -->"
 _PRELOAD_BLOCK = re.compile(r"[ \t]*" + re.escape(PRELOAD_MARK) + r".*?</div>\n?", re.S)
+LOADFONT_MARK = "/* Capri: eklentinin yüklediği fonta da yedek */"
+_LOADFONT_BLOCK = re.compile(r"[ \t]*<script[^>]*>" + re.escape(LOADFONT_MARK) + r".*?</script>\n?", re.S)
 
 
 def _unicode_range(chars: str) -> str:
@@ -70,24 +76,46 @@ def _preload_block(need: Dict[str, str]) -> str:
             f'pointer-events:none">{spans}</div>\n')
 
 
+def _loadfont_block(chars: str) -> str:
+    """Graphics.loadFont'u sarar: eklenti bir fontu (yeniden) tanımlayınca yedek, aynı aile için ondan sonra eklenir."""
+    sample = "".join(sorted(set(chars)))
+    return ("        <script type=\"text/javascript\">" + LOADFONT_MARK + " (function () {\n"
+            "            if (typeof Graphics === \"undefined\" || !Graphics.loadFont) return;\n"
+            "            var load = Graphics.loadFont;\n"
+            "            Graphics.loadFont = function (name) {\n"
+            "                load.apply(this, arguments);\n"
+            "                var style = document.createElement(\"style\");\n"
+            "                document.head.appendChild(style);\n"
+            f"                style.sheet.insertRule('@font-face {{ font-family: \"' + name + '\"; src: url(\"fonts/{FALLBACK_FILE}\"); "
+            f"unicode-range: {_unicode_range(chars)}; }}', 0);\n"
+            f"                if (document.fonts) document.fonts.load('20px \"' + name + '\"', \"{sample}\");\n"
+            "            };\n"
+            "        })();</script>\n")
+
+
 def _preloaded(info: Any, need: Dict[str, str]) -> bool:
-    """index.html yoksa (ör. başka bir başlatıcı) ön yükleme aranmaz; varsa her aile için satır olmalı."""
+    """index.html yoksa (ör. başka bir başlatıcı) ön yükleme aranmaz; varsa her aile için satır ve loadFont sarmalayıcısı olmalı."""
     index = _index_html(info)
     if not index.is_file():
         return True
     html = index.read_text(encoding="utf-8", errors="replace")
-    return PRELOAD_MARK in html and all(f"font-family:'{family}'" in html for family in need)
+    return (PRELOAD_MARK in html and LOADFONT_MARK in html
+            and all(f"font-family:'{family}'" in html for family in need))
 
 
-def _write_preload(info: Any, need: Dict[str, str]) -> None:
+def _write_preload(info: Any, need: Dict[str, str], chars: str) -> None:
     index = _index_html(info)
     if not index.is_file():
         return
-    html = _PRELOAD_BLOCK.sub("", index.read_text(encoding="utf-8", errors="replace"))
+    html = _LOADFONT_BLOCK.sub("", _PRELOAD_BLOCK.sub("", index.read_text(encoding="utf-8", errors="replace")))
     body = re.search(r"<body[^>]*>\n?", html, re.I)
     if body:                                   # oyunun betiklerinden önce: yükleme oyun açılırken başlar
         html = html[:body.end()] + _preload_block(need) + html[body.end():]
-        index.write_text(html, encoding="utf-8")
+    # rpg_core.js'ten (Graphics) sonra, eklentilerden önce
+    before = re.search(r"[ \t]*<script[^>]*src=[\"'][^\"']*(?:plugins|main)\.js[\"'][^>]*>", html, re.I)
+    if before:
+        html = html[:before.start()] + _loadfont_block(chars) + html[before.start():]
+    index.write_text(html, encoding="utf-8")
 
 
 def _missing_in(paths: List[Path], chars: str) -> Tuple[List[str], bool]:
@@ -190,7 +218,7 @@ def apply_fix(info: Any, log: LogFn = print, download: Callable[[Path], None] | 
                             f"    unicode-range: {_unicode_range(letters)};\n}}\n" for family, letters in need.items())
             css_path.write_text(css.split(MARK)[0].rstrip() + f"\n\n{MARK}\n{rules}", encoding="utf-8")
         if not preloaded:
-            _write_preload(info, need)
+            _write_preload(info, need, chars)
         log(f"Oyunun fontlarında olmayan harfler için yedek font eklendi (Noto Sans → fonts/{FALLBACK_FILE}; "
             f"{', '.join(need)}; oyun açılırken yüklenir).")
         return True

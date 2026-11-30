@@ -110,11 +110,18 @@ def test_mv_fallback_is_loaded_when_the_game_starts(tmp_path):
     assert html.count(rpgm_fonts.PRELOAD_MARK) == 1
     assert html.index(rpgm_fonts.PRELOAD_MARK) < html.index("<script")
     assert "font-family:'GameFont'" in html and "font-family:'HeroFont'" in html and "ı" in html
-    # 1.1.1'de yalnız CSS'i yamanmış oyun: ön yükleme eksik, yeniden uygulanınca eklenir
-    index.write_text(html.replace(html[html.index("        " + rpgm_fonts.PRELOAD_MARK):html.index("</div>") + 7], ""),
-                     encoding="utf-8")
-    assert rpgm_fonts.needs_fix(info) and rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
-    assert index.read_text(encoding="utf-8").count(rpgm_fonts.PRELOAD_MARK) == 1
+    # Eklentinin Graphics.loadFont ile yeniden tanımladığı fonta da yedek: sarmalayıcı oyun betiklerinden önce, bir kez
+    assert html.count(rpgm_fonts.LOADFONT_MARK) == 1
+    assert html.index(rpgm_fonts.LOADFONT_MARK) < html.index('src="js/main.js"')
+    assert "Graphics.loadFont = function" in html and rpgm_fonts.FALLBACK_FILE in html and "U+0131" in html
+    # Ön yüklemesi ya da sarmalayıcısı eksik oyun (önceki sürümler): yeniden uygulanınca tamamlanır, kopya oluşmaz
+    for mark, end in ((rpgm_fonts.PRELOAD_MARK, "</div>"), (rpgm_fonts.LOADFONT_MARK, "</script>")):
+        html = index.read_text(encoding="utf-8")
+        start = html.rindex("\n", 0, html.index(mark)) + 1
+        index.write_text(html[:start] + html[html.index(end, start) + len(end) + 1:], encoding="utf-8")
+        assert rpgm_fonts.needs_fix(info) and rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
+        html = index.read_text(encoding="utf-8")
+        assert html.count(rpgm_fonts.PRELOAD_MARK) == 1 and html.count(rpgm_fonts.LOADFONT_MARK) == 1
     assert not rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
 
 
