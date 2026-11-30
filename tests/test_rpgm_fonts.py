@@ -26,6 +26,10 @@ def _mv(tmp_path: Path, font: Path) -> SimpleNamespace:
     shutil.copy(font, www / "fonts" / "gamefont.ttf")
     (www / "fonts" / "gamefont.css").write_text('@font-face {\n    font-family: GameFont;\n    src: url("gamefont.ttf");\n}\n',
                                                 encoding="utf-8")
+    (www / "index.html").write_text('<!DOCTYPE html>\n<html>\n    <head><link rel="stylesheet" href="fonts/gamefont.css"></head>\n'
+                                    '    <body style="background-color: black">\n'
+                                    '        <script type="text/javascript" src="js/main.js"></script>\n    </body>\n</html>\n',
+                                    encoding="utf-8")
     return SimpleNamespace(engine_type="mv", data_dir=www / "data", root=tmp_path / "game")
 
 
@@ -85,10 +89,33 @@ def test_mv_fix_is_undone_by_backup_restore(tmp_path):
     files, created = rpgm_fonts.backup_paths(info)
     original = files[0].read_text(encoding="utf-8")
     create_game_backup(info.root, "rpgmaker", files, log=lambda m: None, created=created)
+    page = files[1].read_text(encoding="utf-8")
     rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
-    assert created[0].is_file()
+    assert created[0].is_file() and rpgm_fonts.PRELOAD_MARK in files[1].read_text(encoding="utf-8")
     restore_game_backup(list_game_backups(info.root)[0], info.root, log=lambda m: None)
     assert files[0].read_text(encoding="utf-8") == original and not created[0].exists()
+    assert files[1].read_text(encoding="utf-8") == page
+
+
+def test_mv_fallback_is_loaded_when_the_game_starts(tmp_path):
+    """Metin tuvale çizilir: unicode-range'li yedek ancak harf ilk istendiğinde yüklenirse ilk çizim boş kalıyordu.
+    index.html'deki görünmez satır her aile için yedeği oyun açılırken yükler (betiklerden önce, bir kez)."""
+    info = _mv(tmp_path, LACKS)
+    index = info.data_dir.parent / "index.html"
+    css_path = info.data_dir.parent / "fonts" / "gamefont.css"
+    css_path.write_text(css_path.read_text(encoding="utf-8") + "@font-face { font-family: HeroFont; src: url(gamefont.ttf); }\n",
+                        encoding="utf-8")
+    assert rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
+    html = index.read_text(encoding="utf-8")
+    assert html.count(rpgm_fonts.PRELOAD_MARK) == 1
+    assert html.index(rpgm_fonts.PRELOAD_MARK) < html.index("<script")
+    assert "font-family:'GameFont'" in html and "font-family:'HeroFont'" in html and "ı" in html
+    # 1.1.1'de yalnız CSS'i yamanmış oyun: ön yükleme eksik, yeniden uygulanınca eklenir
+    index.write_text(html.replace(html[html.index("        " + rpgm_fonts.PRELOAD_MARK):html.index("</div>") + 7], ""),
+                     encoding="utf-8")
+    assert rpgm_fonts.needs_fix(info) and rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
+    assert index.read_text(encoding="utf-8").count(rpgm_fonts.PRELOAD_MARK) == 1
+    assert not rpgm_fonts.apply_fix(info, log=lambda m: None, download=_fake_download)
 
 
 def test_download_is_verified(tmp_path, monkeypatch):

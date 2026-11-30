@@ -1,5 +1,11 @@
 # Capri — Değişim Günlüğü
 
+## [Yayımlanmadı]
+### Düzeltmeler
+- **RPG Maker MV: yedek font ilk çizimde de görünüyor.** Oyun metni tuvale çizildiği için tarayıcı yedek fontu ancak
+  harf ilk istendiğinde yüklüyordu; ilk çizimde ı, ğ, ş boş kalıyor, tuval de sonradan yenilenmiyordu. Artık
+  `index.html`'e eklenen görünmez bir satır yedeği oyun açılırken yüklüyor (Yedekler'den geri alınabilir).
+
 ## [1.1.1] - 2026-11-30
 ### Ayarlar
 - **Yetişkin (NSFW) sözlüğü varsayılan olarak açık.** Eski kurulumlarda güncellemeyle bir kez açılıyor; sonra

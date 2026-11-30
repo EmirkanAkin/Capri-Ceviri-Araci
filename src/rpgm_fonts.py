@@ -4,6 +4,9 @@ MV: Oyun metni `fonts/gamefont.css`'teki fontlarla çizilir ("GameFont"; bazı o
 tanımlar) ve yedek font listesi yoktur. Capri eksik harfi olan her aileye aynı adla ikinci bir @font-face ekler; bu
 yalnızca o harfleri kapsar (unicode-range) ve açık lisanslı Noto Sans'ı (OFL) kullanır. Oyunun kendi fontu her şeyde
 aynen kalır, yalnızca eksik harfler yedekten gelir. Okunamayan biçimlerde (.woff / .woff2) bütün Türkçe harfler kapsanır.
+Oyun metni tuvale (canvas) çizilir ve tarayıcı unicode-range'li yedeği ancak o harf ilk istendiğinde yükler: ilk çizim
+boş kalır, tuval de sonradan yenilenmez. Bu yüzden `index.html`'e görünmez bir satır eklenir; yedek, oyun açılırken
+her aile için yüklenmiş olur.
 MZ: `System.json` → `advanced.fallbackFonts` tarayıcının yedek font listesidir; boşsa "Verdana, sans-serif" yazılır.
 """
 from __future__ import annotations
@@ -20,6 +23,8 @@ LogFn = Callable[[str], None]
 FALLBACK_FILE = "CapriNotoSans.ttf"
 MARK = "/* Capri: eksik harfler için yedek font (Noto Sans, OFL) */"
 MZ_FALLBACK = "Verdana, sans-serif"
+PRELOAD_MARK = "<!-- Capri: yedek fontu oyun açılırken yükler -->"
+_PRELOAD_BLOCK = re.compile(r"[ \t]*" + re.escape(PRELOAD_MARK) + r".*?</div>\n?", re.S)
 
 
 def _unicode_range(chars: str) -> str:
@@ -53,6 +58,36 @@ def _families(css: str) -> Dict[str, List[str]]:
 def _covered(css: str) -> set:
     """Capri'nin yedek kuralı eklediği aileler."""
     return {f.group(1).strip() for f in _FAMILY.finditer(css.split(MARK, 1)[1])} if MARK in css else set()
+
+
+def _index_html(info: Any) -> Path:
+    return Path(info.data_dir).parent / "index.html"
+
+
+def _preload_block(need: Dict[str, str]) -> str:
+    spans = "".join(f'<span style="font-family:\'{family}\'">{letters}</span>' for family, letters in need.items())
+    return (f'        {PRELOAD_MARK}<div aria-hidden="true" style="position:absolute;left:-9999px;top:0;opacity:0;'
+            f'pointer-events:none">{spans}</div>\n')
+
+
+def _preloaded(info: Any, need: Dict[str, str]) -> bool:
+    """index.html yoksa (ör. başka bir başlatıcı) ön yükleme aranmaz; varsa her aile için satır olmalı."""
+    index = _index_html(info)
+    if not index.is_file():
+        return True
+    html = index.read_text(encoding="utf-8", errors="replace")
+    return PRELOAD_MARK in html and all(f"font-family:'{family}'" in html for family in need)
+
+
+def _write_preload(info: Any, need: Dict[str, str]) -> None:
+    index = _index_html(info)
+    if not index.is_file():
+        return
+    html = _PRELOAD_BLOCK.sub("", index.read_text(encoding="utf-8", errors="replace"))
+    body = re.search(r"<body[^>]*>\n?", html, re.I)
+    if body:                                   # oyunun betiklerinden önce: yükleme oyun açılırken başlar
+        html = html[:body.end()] + _preload_block(need) + html[body.end():]
+        index.write_text(html, encoding="utf-8")
 
 
 def _missing_in(paths: List[Path], chars: str) -> Tuple[List[str], bool]:
@@ -106,7 +141,7 @@ def status(info: Any, chars: str = TURKISH) -> Dict[str, Any]:
         need, out["missing"], out["unknown"] = _mv_needs(info, css, chars)
         if out["unknown"] and need:
             out["missing"] = sorted(set(chars))           # okunamayan fontlarda Türkçe harfler yedekten gelir
-        out["fixed"] = bool(need) and set(need) <= _covered(css)
+        out["fixed"] = bool(need) and set(need) <= _covered(css) and _preloaded(info, need)
     elif engine == "mz":
         system = Path(info.data_dir) / "System.json"
         try:
@@ -132,7 +167,7 @@ def needs_fix(info: Any, chars: str = TURKISH) -> bool:
 def backup_paths(info: Any) -> Tuple[List[Path], List[Path]]:
     """(yedeklenecek dosyalar, Capri'nin yeni ekleyeceği dosyalar): Yedekler'den geri dönünce oyun aynen eski hâline döner."""
     if info.engine_type == "mv":
-        return [fonts_dir(info) / "gamefont.css"], [fonts_dir(info) / FALLBACK_FILE]
+        return [fonts_dir(info) / "gamefont.css", _index_html(info)], [fonts_dir(info) / FALLBACK_FILE]
     return [Path(info.data_dir) / "System.json"], []
 
 
@@ -143,17 +178,21 @@ def apply_fix(info: Any, log: LogFn = print, download: Callable[[Path], None] | 
         css_path = fonts_dir(info) / "gamefont.css"
         css = css_path.read_text(encoding="utf-8", errors="replace")
         need, _missing, _unknown = _mv_needs(info, css, chars)
-        if not need or set(need) <= _covered(css):
+        covered, preloaded = set(need) <= _covered(css), _preloaded(info, need)
+        if not need or (covered and preloaded):
             return False
         font = fonts_dir(info) / FALLBACK_FILE
         if not font.is_file():
             (download or download_noto)(font)
-        # Capri bölümü her seferinde baştan yazılır: eski sürümün yalnız GameFont'a eklediği kural da güncellenir
-        rules = "".join(f"@font-face {{\n    font-family: {family};\n    src: url(\"{FALLBACK_FILE}\");\n"
-                        f"    unicode-range: {_unicode_range(letters)};\n}}\n" for family, letters in need.items())
-        css_path.write_text(css.split(MARK)[0].rstrip() + f"\n\n{MARK}\n{rules}", encoding="utf-8")
+        if not covered:
+            # Capri bölümü her seferinde baştan yazılır: eski sürümün yalnız GameFont'a eklediği kural da güncellenir
+            rules = "".join(f"@font-face {{\n    font-family: {family};\n    src: url(\"{FALLBACK_FILE}\");\n"
+                            f"    unicode-range: {_unicode_range(letters)};\n}}\n" for family, letters in need.items())
+            css_path.write_text(css.split(MARK)[0].rstrip() + f"\n\n{MARK}\n{rules}", encoding="utf-8")
+        if not preloaded:
+            _write_preload(info, need)
         log(f"Oyunun fontlarında olmayan harfler için yedek font eklendi (Noto Sans → fonts/{FALLBACK_FILE}; "
-            f"{', '.join(need)}).")
+            f"{', '.join(need)}; oyun açılırken yüklenir).")
         return True
     if info.engine_type == "mz":
         system = Path(info.data_dir) / "System.json"
