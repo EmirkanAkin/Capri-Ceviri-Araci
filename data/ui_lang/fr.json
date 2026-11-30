@@ -839,6 +839,7 @@
 "RPG Maker MV / MZ: eksik harfler için yedek font": "RPG Maker MV / MZ : police de secours pour les lettres manquantes",
 "RPG Maker MV eklenti komutları ve Godot 3 için yedek font": "Commandes de plugins RPG Maker MV et police de secours pour Godot 3",
 "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor": "RPG Maker MV : la police de secours est ajoutée à toutes les polices du jeu",
+"RPG Maker: eklenti dosyalarındaki sahneler de çevriliyor": "RPG Maker : les scènes stockées dans les fichiers de plugins sont aussi traduites",
 "RPYC ayrıştırıcısı çeviri şablonu üretmedi.": "L'analyseur RPYC n'a pas généré de modèle de traduction.",
 "RPYC çeviri çıkarımı başarısız:\n{0}": "Échec de l'extraction de la traduction RPYC :\n{0}",
 "RTX 5070 ile ~{0} cümle/sn": "~{0} phrases/s avec une RTX 5070",

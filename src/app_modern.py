@@ -46,7 +46,7 @@ import translation_plan
 import cloud_providers
 from user_errors import describe_error
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 from paths import APP_DIR, FROZEN, GLOSSARY_DIR, ICON_FILE, RES_DIR, WEB_DIR, seed_user_files
 SOUNDS_DIR = RES_DIR / "assets"
 import gpu_runtime
@@ -98,8 +98,9 @@ DEFAULT_SETTINGS = {
 }
 # Güncelleme penceresinde ve GitHub sürüm notunda gösterilir; ayrıntılar CHANGELOG.md'de. Her sürümde yenilenmeli:
 # WHATS_NEW_VERSION, APP_VERSION'la aynı değilse sürüm derlemesi durur (build_exe.py --check-tag).
-WHATS_NEW_VERSION = "1.1.1"
+WHATS_NEW_VERSION = "1.1.2"
 WHATS_NEW = [
+    "RPG Maker: eklenti dosyalarındaki sahneler de çevriliyor",
     "Gemini: kabul edilmeyen API anahtarı artık çeviriyi kilitlemiyor",
     "Durdur düğmesi çeviriyi hemen durduruyor",
     "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor",

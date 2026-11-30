@@ -1262,4 +1262,5 @@ EN = {
     "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor": "RPG Maker MV: the fallback font is added to every font in the game",
     "Maskot Capri göz kırpıyor ve konuşuyor": "Capri the mascot now blinks and talks",
     "Yetişkin (NSFW) sözlüğü artık varsayılan olarak açık": "The adult (NSFW) glossary is now on by default",
+    "RPG Maker: eklenti dosyalarındaki sahneler de çevriliyor": "RPG Maker: scenes stored in plugin files are translated too",
 }

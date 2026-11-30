@@ -839,6 +839,7 @@
 "RPG Maker MV / MZ: eksik harfler için yedek font": "RPG Maker MV / MZ: zapasowa czcionka dla brakujących liter",
 "RPG Maker MV eklenti komutları ve Godot 3 için yedek font": "Polecenia wtyczek RPG Maker MV i zapasowa czcionka dla Godot 3",
 "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor": "RPG Maker MV: zapasowa czcionka trafia do wszystkich czcionek gry",
+"RPG Maker: eklenti dosyalarındaki sahneler de çevriliyor": "RPG Maker: tłumaczone są też sceny zapisane w plikach wtyczek",
 "RPYC ayrıştırıcısı çeviri şablonu üretmedi.": "Parser RPYC nie wygenerował szablonu tłumaczenia.",
 "RPYC çeviri çıkarımı başarısız:\n{0}": "Ekstrakcja tłumaczenia RPYC nie powiodła się:\n{0}",
 "RTX 5070 ile ~{0} cümle/sn": "~{0} zdań/s na RTX 5070",
