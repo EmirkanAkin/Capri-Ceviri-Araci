@@ -41,6 +41,7 @@ from library import ProjectLibrary, resolve_art
 from progress import LiveEta, SpeedStore, estimate, estimate_cost, format_duration, format_rate
 from languages import renpy_language_name
 from fileio import atomic_write_text
+import text_discovery
 import text_fit
 import translation_plan
 import cloud_providers
@@ -164,7 +165,7 @@ def fetch_github_file(url: str, target: Path, log: Callable[[str], None] = print
     temp.write_bytes(data)
     temp.replace(target)
     return target
-ANALYSIS_VERSION = 7     # analiz biçimi değişince eski kayıtlar yok sayılır (7: metin kutusu sınırları)
+ANALYSIS_VERSION = 8     # analiz biçimi değişince eski kayıtlar yok sayılır (8: metin bulma motoru)
 LEARN_MIN_LINES, LEARN_MIN_SECONDS = 20, 5.0
 OCR_TITLES = {"select": "Capri OCR Seçim", "popup": "Capri OCR Sonuç", "pin": "Capri OCR Sabit"}
 PATCH_SUFFIX = ".capripatch"
@@ -868,6 +869,7 @@ class CapriBridge:
         self._library = ProjectLibrary()
         self._library.recover_interrupted()
         self._settings = load_settings()
+        text_discovery.set_source_language(self._settings.get("source"))
         self._ui_dict: Dict[str, str] = {}      # arayüz dili sözlüğü (Windows bildirimleri de çevrilir)
         self._speeds = SpeedStore(DATA_DIR / "speeds_v2.json")   # v2: Gemini hızlandı, eski ölçümler geçersiz
         self._editor_cache: Optional[Tuple[Tuple[str, int], Dict[str, str], Dict[str, bool]]] = None
@@ -1476,6 +1478,7 @@ class CapriBridge:
             if key in patch:
                 self._settings[key] = patch[key]
         save_settings(self._settings)
+        text_discovery.set_source_language(self._settings.get("source"))
         if hotkeys_changed and self._hotkeys:
             self._setup_hotkeys()
         if self._pin_watcher and "ocr_interval" in patch:
@@ -2158,6 +2161,9 @@ class CapriBridge:
             f"{info.version_label} · {info.map_count} harita · {len(info.json_files)} JSON",
             f"Çevrilebilir metin: {_n(len(texts))} satır ({_n(unique)} benzersiz)",
         ]
+        in_plugins = sum(1 for t in texts if Path(t.file_path).suffix == ".js" and Path(t.file_path).name != "plugins.js")
+        if in_plugins:
+            notes.append(f"Eklenti dosyalarında {_n(in_plugins)} metin bulundu (sahneler, açıklamalar)")
         archive = self._rgss_archive(info)
         if archive:
             notes.append(f"Veriler şifreli {archive.name} arşivinde; çeviri başlarken açılır (iznin istenir), "
@@ -2985,7 +2991,23 @@ class CapriBridge:
             return write_translations_vxace(info.data_dir, translations, self._log, engine_type=info.engine_type)
         written = write_translations_mv_mz(info.data_dir, translations, self._log, language=self._settings["target"])
         self._rpgm_font_fix(info)
+        import rpgm_coverage
+        self._safely(lambda: self._report_coverage(*rpgm_coverage.coverage(info.data_dir)))
         return written
+
+    def _report_coverage(self, total: int, leftovers: List[Any]) -> None:
+        """Kapsam denetimi: çeviri yazıldıktan sonra oyunda kaynak dilde kalan cümleler. Az sayıda kalan (isim, sistem
+        metni) olağandır; çoksa nerede kaldıkları bildirilir ki gözden kaçan metin fark edilsin."""
+        if not total:
+            self._log("Kapsam denetimi: oyunda kaynak dilde cümle kalmadı.")
+            return
+        self._log(f"Kapsam denetimi: kaynak dilde kalan {_n(total)} cümle")
+        for item in leftovers[:8]:
+            self._log(f"  {item.where}: {_n(item.count)} · ör. {' | '.join(s[:60] for s in item.samples)}")
+        if total >= 20:
+            top = ", ".join(f"{item.where} ({_n(item.count)})" for item in leftovers[:3])
+            self._notify(f"{_n(total)} cümle kaynak dilde kaldı",
+                         f"En çok: {top}. Ayrıntılar teknik günlükte.", "warn", "alert")
 
     def _rpgm_font_status(self, info: Any) -> Optional[Dict[str, Any]]:
         """MV / MZ oyununun fontunda hedef dilin harfleri var mı (Noto Sans'ın kapsadığı dillerde)."""
@@ -3067,6 +3089,9 @@ class CapriBridge:
             self._stage("backup", "Orijinal dosyalar yedekleniyor")
             files, created = backup()
             create_game_backup(root, game["type"], files, log=self._log, created=created)
+        elif game.get("restored_from"):         # orijinal yedekte olmayan, bu sürümde değişecek dosyalar eklenir
+            files, created = backup()
+            add_to_backup(game["restored_from"], root, files, self._log, created)
         self._stage("translate", f"{MODEL_LABELS[self._settings['model']]} çeviriyor")
         extra = "\n\n".join(x for x in (self._extra_instruction(), instruction) if x)
         glossary = self._glossary("glossary.json") if self._settings["target"] == "tr" and source_lang == "en" \
@@ -3197,6 +3222,8 @@ class CapriBridge:
             notes.append(self.WOLF_PACKED_NOTE.format(label=info.archive_label))
         if info.encrypted_files:
             notes.append(f"Şifreli dosyalar atlandı: {', '.join(info.encrypted_files[:5])}")
+        for label, count in getattr(info, "extra_sources", {}).items():
+            notes.append(f"Ek kaynak: {_n(count)} metin ({label})")
         advice = [{"tone": "warn", "text": self.WOLF_SJIS_NOTE}] \
             if info.utf8 is False and self._settings["target"] not in ("ja", "en") else []
         return self._file_engine_analysis(game, info, texts, notes, advice)
@@ -3219,6 +3246,8 @@ class CapriBridge:
         written, lossy = engine_wolf.write_translations(info, translations, self._log)
         if lossy:
             self._notify(f"{_n(lossy)} satırda harfler sadeleşti", self.WOLF_SJIS_NOTE, "warn", "alert")
+        self._safely(lambda: self._report_coverage(*engine_wolf.coverage(engine_wolf.detect_wolf(info.root),
+                                                                          lambda m: None)))
         return written
 
     def _apply_wolf(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
@@ -3226,7 +3255,9 @@ class CapriBridge:
         info = engine_wolf.detect_wolf(game["root"])
         if info is not None and info.archived:
             info = self._wolf_unpack(game, info)
-        self._restore_originals(game)
+        backup = self._restore_originals(game)
+        info = engine_wolf.detect_wolf(game["root"])
+        add_to_backup(backup, info.root, engine_wolf.files_to_backup(info), self._log)
         return self._write_wolf(info, cache)
 
     def _wolf_unpack(self, game: Dict[str, Any], info: Any) -> Any:

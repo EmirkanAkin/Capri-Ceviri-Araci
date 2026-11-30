@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from fileio import atomic_write
+from rpgm_scripts import replace_literals, script_literals, script_param
 
 # engine_common modülünden gerekli içe aktarımlar
 from engine_common import (
@@ -224,6 +225,11 @@ def _command_texts(json_file: Path, commands: Any, base: str) -> List[ExtractedT
             for c_idx, choice in enumerate(params[0]):
                 if isinstance(choice, str) and choice.strip():
                     found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[0][{c_idx}]", choice, "choice"))
+        elif script_param(code, params) is not None:
+            # Betik satırındaki gösterilen metinler (ör. $gameVariables.setValue(5, "So, what next?"))
+            pi = script_param(code, params)
+            for k, site in enumerate(script_literals(params[pi])):
+                found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[{pi}]#{k}", site.text, "dialogue"))
         elif code == 356 and params and isinstance(params[0], str):
             parts = mv_command_text(params[0])
             if parts:
@@ -696,6 +702,14 @@ def write_translations_mv_mz(
                             args = {k: _walk_plugin_value(str(k), v, visit) for k, v in params[3].items()}
                             if hits:
                                 params[3] = args
+                                modified = True
+                                changed_count += hits
+                            continue
+                        if script_param(code, params) is not None:
+                            pi = script_param(code, params)
+                            line, hits = replace_literals(params[pi], script_literals(params[pi]), translations)
+                            if hits:
+                                params[pi] = line
                                 modified = True
                                 changed_count += hits
                             continue

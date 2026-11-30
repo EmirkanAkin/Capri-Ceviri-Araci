@@ -1,6 +1,21 @@
 # Capri — Değişim Günlüğü
 
 ## [Yayımlanmadı]
+### Metin bulma motoru
+- **Bilinen yerlerin dışı da okunuyor.** Capri her motorda yalnız bilinen komutları (mesaj, seçenek…) okuyordu; metni
+  başka yoldan geçiren oyunların büyük kısmı İngilizce kalıyordu. Artık her dizgi bulunduğu yerle ("kanal": ör. "ortak
+  olay #45'in metin argümanı", "encountMessages.accept") birlikte toplanıyor ve kanal, değerlerinin çoğu okunacak metinse
+  çevriliyor. Karar tek tek dizgiye değil kanala verildiği için tutarlı; oyun mantığında karşılaştırılan değerler, nesne
+  anahtarları, dosya adları ve kod hiçbir yerde çevrilmiyor. Kanalı reddedilse de açık bir tam cümle tek başına çevriliyor.
+- **WOLF RPG:** Ortak olaylara argüman olarak verilen metinler, dize değişkenindeki cümleler ve oyunun çalışırken okuduğu
+  (verisinde yolu geçen) metin dosyaları çevriliyor. İki dilli dizgilerde (`日本語…[ENG]English`) yalnız kaynak dil bölümü
+  çevriliyor, diğer dil aynen kalıyor. Denenen oyunda kalan İngilizce cümle 4.599'dan 28'e indi.
+- **RPG Maker MV / MZ:** Eklenti dosyalarındaki karakter tanımları ve açıklamalar (hesaplanan anahtarlı diziler dahil) ve
+  olay betiklerindeki (355/655, 122) gösterilen metinler de çevriliyor. Denenen oyunda kalan İngilizce cümle 22.678'den
+  3'e indi.
+- **Kapsam denetimi:** Çeviri yazıldıktan sonra oyunda kaynak dilde kalan cümleler sayılıyor; çoksa nerede kaldıkları
+  bildiriliyor (ayrıntılar teknik günlükte). Analizde de bilinen komutların dışından gelen metinler ayrıca gösteriliyor.
+
 ### Ayarlar
 - **Yetişkin (NSFW) sözlüğü varsayılan olarak açık.** Eski kurulumlarda güncellemeyle bir kez açılıyor; sonra
   kapatan için kapalı kalıyor.

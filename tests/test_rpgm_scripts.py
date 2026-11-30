@@ -20,7 +20,7 @@ FIXTURES = (fake_cloud,)                # sahte bulut sunucusu (OpenAI biçimi)
 
 SCENE = r"""// Sahne: 'tırnaklı' yorum { type: CE_TYPE__MESSAGE, param2: ['yorumdaki metin'] }
 /* blok yorum: "çevrilmez" */
-SQCharacters.graphics['Demo-Idle'] = { isMovie: true, hasBored: false }
+Cast.graphics['Demo-Idle'] = { isMovie: true, hasBored: false }
 const DEMO_EVENTS = [
   { type: CE_TYPE__CHANGE_MOVIE, param1: '-FastStroke' },
   {
@@ -43,6 +43,11 @@ def _game(tmp_path: Path) -> Path:
     plugins.mkdir(parents=True)
     (plugins / "SceneDemo.js").write_text(SCENE, encoding="utf-8")
     (plugins / "Other.js").write_text("var x = 'not a scene';\n", encoding="utf-8")
+    (plugins / "Disabled.js").write_text(SCENE, encoding="utf-8")          # etkin değil: oyun yüklemez, okunmaz
+    (game / "www" / "js" / "plugins.js").write_text(
+        'var $plugins =\n[\n{"name":"SceneDemo","status":true,"description":"","parameters":{}},\n'
+        '{"name":"Other","status":true,"description":"","parameters":{}},\n'
+        '{"name":"Disabled","status":false,"description":"","parameters":{}}\n];\n', encoding="utf-8")
     return game
 
 
@@ -155,3 +160,85 @@ def test_unchanged_game_with_backup_is_not_treated_as_translated(tmp_path, monke
 def test_js_string_round_trip(literal, value):
     assert rs.js_unquote(literal) == value
     assert rs.js_unquote(rs.js_quote(value, literal[0])) == value
+
+
+CHARACTER = r"""Cast.graphics['Ghost'] = { hasBored: true, sbdPicture: 'Ghost' }
+Cast.enemies.Ghost = {
+  name: 'Ghost',
+  termSecondPerson: function (targetId) {
+    if (targetId === 'Hero of the story') { return 'you' }
+    return 'you'
+  },
+  longDescription: [
+    'The roaming soul of one who could not pass to the next life.',
+    'She haunts the old school at night.',
+  ],
+  encountMessages: {
+    encount: [['Welcome back to me...', 'Do you want me to take care of you again?']],
+    accept: ['Good boy.'],
+  },
+  stanceDescription: {
+    [STANCE__PROVOKE]: ['_ENEMY_ is teasing _HERO_ at a provocative angle,', 'trying to stir up his resistance.'],
+  },
+}
+"""
+
+
+def test_character_definitions_are_found_by_key_channels(tmp_path):
+    """Sahne nesnesi olmayan tanımlar: açıklamalar, karşılaşma cümleleri, hesaplanan anahtarlı ([SABİT]) diziler
+    çevrilir; dosya adıyla aynı değer ('Ghost'), dizin erişimi (graphics['Ghost']), karşılaştırma ve işlev
+    gövdesindeki dizgiler çevrilmez."""
+    game = _game(tmp_path)
+    (game / "www" / "img" / "pictures").mkdir(parents=True)
+    (game / "www" / "img" / "pictures" / "Ghost.png").write_bytes(b"x")
+    plugins_js = game / "www" / "js" / "plugins.js"
+    plugins_js.write_text(plugins_js.read_text(encoding="utf-8").replace(
+        '\n];', ',\n{"name":"C_Ghost","status":true,"description":"","parameters":{}}\n];'), encoding="utf-8")
+    path = game / "www" / "js" / "plugins" / "C_Ghost.js"
+    path.write_text(CHARACTER, encoding="utf-8")
+    data = game / "www" / "data"
+    found = {t.original for t in rs.extract_script_texts(data, log=lambda m: None) if t.file_path == path}
+    assert {"The roaming soul of one who could not pass to the next life.", "Good boy.", "Welcome back to me...",
+            "_ENEMY_ is teasing _HERO_ at a provocative angle,", "trying to stir up his resistance."} <= found
+    assert not {"Ghost", "you", "Hero of the story"} & found
+    tr = {t: "TR " + t for t in found}
+    assert rs.write_script_translations(data, tr, log=lambda m: None) >= len(found)
+    out = path.read_text(encoding="utf-8")
+    assert "graphics['Ghost']" in out and "sbdPicture: 'Ghost'" in out and "=== 'Hero of the story'" in out
+    assert "'TR Good boy.'" in out and "[STANCE__PROVOKE]: ['TR _ENEMY_" in out
+    node = shutil.which("node")
+    if node:
+        assert subprocess.run([node, "--check", str(path)], capture_output=True).returncode == 0
+
+
+def test_script_lines_in_events_translate_only_shown_text(tmp_path):
+    """Olay betiklerinde (355/655, 122) gösterilen metin çevrilir; karşılaştırma ve kısa anahtarlar kalır."""
+    game = make_rpgmaker_game(tmp_path / "game")
+    data = game / "www" / "data"
+    events = [None, {"pages": [{"list": [
+        {"code": 122, "parameters": [5, 5, 0, 4, '"So, what next?"']},
+        {"code": 355, "parameters": ["if ($gameVariables.value(5) === 'So, what next?') { this.setName('last'); }"]},
+        {"code": 655, "parameters": ["  'And her true form is that of an imp.',"]},
+        {"code": 0, "parameters": []},
+    ]}]}]
+    (data / "Map002.json").write_text(json.dumps({"events": events}), encoding="utf-8")
+    found = {t.original for t in extract_texts_mv_mz(data, log=lambda m: None)}
+    assert {"So, what next?", "And her true form is that of an imp."} <= found and "last" not in found
+    write_translations_mv_mz(data, {"So, what next?": "Peki, şimdi ne?",
+                                    "And her true form is that of an imp.": "Asıl hâli bir şeytancık."},
+                             log=lambda m: None)
+    cmds = json.loads((data / "Map002.json").read_text(encoding="utf-8"))["events"][1]["pages"][0]["list"]
+    assert cmds[0]["parameters"][4] == '"Peki, şimdi ne?"'
+    assert "=== 'So, what next?'" in cmds[1]["parameters"][0], "karşılaştırma değişmez"
+    assert cmds[2]["parameters"][0] == "  'Asıl hâli bir şeytancık.',"
+
+
+def test_coverage_counts_only_what_players_see(tmp_path):
+    import rpgm_coverage
+    game = _game(tmp_path)
+    data = game / "www" / "data"
+    before, _ = rpgm_coverage.coverage(data, "en")
+    texts = extract_texts_mv_mz(data, log=lambda m: None)
+    write_translations_mv_mz(data, {t.original: "Çevrildi" for t in texts}, log=lambda m: None)
+    after, left = rpgm_coverage.coverage(data, "en")
+    assert before >= 3 and after == 0, [(x.where, x.samples) for x in left]

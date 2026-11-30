@@ -7,8 +7,10 @@ okuduğu sırayla gezer, çevrilecek dizelerin yerini kaydeder ve yazarken yaln�
 değiştirir. Yazılan her dosya yeniden çözümlenir; yapı tutmazsa dosyaya dokunulmaz.
 
 2.x dosyaları Shift-JIS, 3.x dosyaları UTF-8'dir; 3.x'te gövde LZ4 ile sıkıştırılmıştır. Şifreli (Pro) dosyalar
-okunmaz. Çevrilen komutlar: Mesaj (101), Seçenek (102), metin resmi (150). Dize değişkeni (122), dize karşılaştırma
-(112) ve veritabanı (250) komutları oyun mantığında kullanılabildiği için çevrilmez.
+okunmaz. Mesaj (101), seçenek (102) ve metin resmi (150) her zaman çevrilir. Diğer komutların dizgeleri (ortak olay
+çağrısına verilen metin 210, dize değişkeni 122, veritabanı işlemi 250…) "kanal" olarak kaydedilir; hangisinin
+çevrileceğine motor, kanalın değerlerine bakarak karar verir (text_discovery). Dize karşılaştırmasındaki (112) değerler
+oyun mantığıdır, hiçbir yerde çevrilmez. Yorumlar (103) okunmaz.
 
 Veritabanları (DataBase / CDataBase): .project dosyası alan adlarını ve alan türlerini, .dat dosyası değerleri tutar
 (UberWolf Database.hpp). Yalnızca "dosya" türünde olmayan metin alanları çevrilir (eşya/beceri adları, açıklamalar,
@@ -36,6 +38,8 @@ _PATHLIKE = re.compile(r"^[\w ./\\()\-\[\]]+\.(png|jpe?g|bmp|gif|ogg|wav|mp3|mid
                        r"(\r?\n.*)?$", re.I | re.S)
 COMMON_MAGIC = b"W\x00\x00OL\x00FC\x00"
 MESSAGE, CHOICES, PICTURE = 101, 102, 150
+CALL, COMPARE = 210, 112
+NOT_TEXT = {0, 103, 106}       # boş satır, yorum, hata ayıklama metni: oyuncu görmez
 
 
 class WolfFormatError(ValueError):
@@ -48,7 +52,8 @@ class Slot:
     size: int              # önek dahil toplam bayt
     raw: bytes             # dizenin baytları (sondaki 0 dahil)
     text: str
-    context: str           # dialogue | choice | ui
+    context: str           # dialogue | choice | ui | "" (yalnızca kanal: çevrilip çevrilmeyeceğine motor karar verir)
+    channel: tuple = ()    # ("cmd", kod, sıra) | ("call", ortak olay, sıra) | ("cmp", …) | ("db", tür, alan)
 
 
 @dataclass
@@ -62,6 +67,7 @@ class WolfDoc:
     encrypted: bool = False
     project: bytes = b""   # veritabanı: alan türlerini tutan .project dosyası
     total: int = -1        # çözümlemede bulunan dize sayısı (çağıran bazılarını çeviri dışı bırakabilir)
+    candidates: List[Slot] = field(default_factory=list)   # kanal kararından önceki bütün dizgeler (kapsam denetimi)
 
 
 class _R:
@@ -92,7 +98,7 @@ class _R:
             raise WolfFormatError(f"beklenmeyen bayt ({self.p:#x})")
         self.p += len(magic)
 
-    def string(self, context: str = "", allow_empty: bool = False) -> str:
+    def string(self, context: str = "", allow_empty: bool = False, channel: tuple = ()) -> str:
         start = self.p
         n = self.u32()
         if (n == 0 and not allow_empty) or self.p + n > len(self.d):
@@ -100,8 +106,8 @@ class _R:
         raw = self.d[self.p:self.p + n]
         self.p += n
         text = decode(raw, self.utf8)
-        if context and self.slots is not None:
-            self.slots.append(Slot(start, 4 + n, raw, text, context))
+        if (context or channel) and self.slots is not None and text.strip():
+            self.slots.append(Slot(start, 4 + n, raw, text, context, channel))
         return text
 
 
@@ -142,6 +148,7 @@ def _command(r: _R, v35: bool) -> None:
     r.u8()                                         # girinti
     strings = r.u8()
     for i in range(strings):
+        channel: tuple = ()
         if code == MESSAGE and i == 0:
             ctx = "dialogue"
         elif code == CHOICES:
@@ -150,7 +157,13 @@ def _command(r: _R, v35: bool) -> None:
             ctx = "ui"
         else:
             ctx = ""
-        r.string(ctx)
+            if code == CALL:
+                channel = ("call", args[0] if args else -1, i)
+            elif code == COMPARE:
+                channel = ("cmp", code, i)
+            elif code not in NOT_TEXT:
+                channel = ("cmd", code, i)
+        r.string(ctx, channel=channel)
     terminator = r.u8()
     if terminator not in (0x00, 0x01):
         raise WolfFormatError(f"komut sonu beklenmedik ({terminator:#x})")
@@ -382,7 +395,7 @@ def parse_database(data: bytes, project: bytes) -> WolfDoc:
     r = _R(body, utf8)
     if r.u32() != len(types):
         raise WolfFormatError("veritabanı tür sayısı .project ile tutmuyor")
-    for fields, kinds in types:
+    for type_index, (fields, kinds) in enumerate(types):
         r.expect(DB_TYPE_SEPARATOR)
         marker = r.u32()
         count = r.u32()
@@ -397,8 +410,9 @@ def parse_database(data: bytes, project: bytes) -> WolfDoc:
                 start = r.p
                 text = r.string(allow_empty=True)
                 kind = kinds[field_index] if field_index < len(kinds) else 1
-                if kind == 0 and text.strip() and not _PATHLIKE.match(text.strip()):
-                    doc.slots.append(Slot(start, r.p - start, r.d[start + 4:r.p], text, _db_context(text)))
+                if text.strip() and kind != 1 and not _PATHLIKE.match(text.strip()):
+                    doc.slots.append(Slot(start, r.p - start, r.d[start + 4:r.p], text,
+                                          _db_context(text) if kind == 0 else "", ("db", type_index, field_index)))
     if r.u8() != version or r.p != len(body):
         raise WolfFormatError("veritabanı yapısı tutmuyor")
     return doc

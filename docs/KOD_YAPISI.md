@@ -48,6 +48,7 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF) |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma denetimi |
+| `text_discovery.py` | Çevrilecek metni bulma: cümle puanı, kanal kararı, oyunun okuduğu metin dosyaları, iki dilli dizgiler, kapsam denetimi (motordan bağımsız) |
 | `translation_plan.py` | Çeviri planı: deneme sınırı, karma motor ve bağlam; bütün çeviri yolları modele göndermeden önce uygular |
 | `editor_tools.py` | Editör araçları: bul ve değiştir (etiketlere dokunmaz), tutarlılık grupları, TMX alışverişi |
 | `standalone_patch.py` | Capri'siz yama: değişen/eklenen dosyalar + uygulama ve geri alma betikleri (zip) |
@@ -62,7 +63,7 @@ biçimlerini okur.
 | Motor | Modüller |
 |---|---|
 | Ren'Py | `engine_renpy.py` |
-| RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rpgm_fonts.py` (MV / MZ yedek font), `rpgm_scripts.py` (eklenti dosyalarındaki sahne metinleri) |
+| RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rpgm_fonts.py` (MV / MZ yedek font), `rpgm_scripts.py` (eklenti dosyalarındaki ve olay betiklerindeki metinler), `rpgm_coverage.py` (kapsam denetimi) |
 | Unity | `engine_unity.py`, `unity_typed.py`, `unity_i2.py`, `unity_localization.py`, `unity_naninovel.py`, `unity_utage.py`, `unity_bepinex.py`, `bepinex_installer.py` |
 | Unreal | `engine_unreal.py`, `unreal_pak.py` |
 | Godot | `engine_godot.py`, `godot_formats.py`, `godot_script.py` |

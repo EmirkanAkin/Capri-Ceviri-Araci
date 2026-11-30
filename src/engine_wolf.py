@@ -3,17 +3,21 @@ Capri — WOLF RPG Editor oyunları
 ===============================
 Haritalardaki (MapData/*.mps) ve ortak olaylardaki (BasicData/CommonEvent.dat) konuşmalar, seçenekler ve metin
 resimleri ile veritabanlarındaki (DataBase, CDataBase) eşya/beceri/karakter adları, açıklamalar ve savaş mesajları
-çevrilir. Dağıtılan oyunların çoğu verisini şifreli Data.wolf arşivinde tutar: analizde yalnızca metin dosyaları geçici
+çevrilir. Metni başka yoldan geçiren oyunlar için (ör. mesajı ortak olaya argüman olarak veren, dize değişkenine
+yazan) diğer komutların dizgeleri kanal kanal değerlendirilir (text_discovery); oyunun çalışırken okuduğu ve
+verisinde adı geçen metin dosyaları (ör. Data/Import/*.txt) da çevrilir. Dağıtılan oyunların çoğu verisini şifreli Data.wolf arşivinde tutar: analizde yalnızca metin dosyaları geçici
 bir klasöre açılır, çeviride arşiv oyun klasörüne açılıp yedeklenir (wolf_archive). WOLF Pro arşivleri açılamaz.
 Dosya biçimi için bkz. wolf_formats.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
+import text_discovery as td
 import wolf_archive as wa
 import wolf_formats as wf
 from fileio import atomic_write
@@ -49,6 +53,10 @@ class WolfGameInfo:
     archive_label: str = ""                                         # ör. "WOLF 3.50"
     archive_error: str = ""                                         # açılamıyorsa nedeni
     file_stems: Optional[set] = None                                # oyundaki dosya adları (veritabanında korunur)
+    lang: str = field(default_factory=lambda: td.DEFAULT_LANG)    # kaynak dil (kanal kararı ve kapsam denetimi)
+    extra_sources: Dict[str, int] = field(default_factory=dict)     # bilinen komutlar dışında bulunan metinler
+    decided: Optional[tuple] = None                                 # (belgelerin damgası, kabul edilen kanallar)
+    text_files: Optional[List[str]] = None                          # data_dir'e göre oyunun okuduğu metin dosyaları
 
     @property
     def archive_supported(self) -> bool:
@@ -125,11 +133,10 @@ def _docs(info: WolfGameInfo, log: LogFn) -> List[Tuple[str, str, bytes, wf.Wolf
             except (wf.WolfFormatError, OSError) as exc:
                 log(f"WOLF dosyası okunamadı (atlandı): {rel}: {exc}")
                 continue
-            if kind == "db":
-                doc.total = len(doc.slots)
-                stems = _stems(info)
-                doc.slots = [s for s in doc.slots if s.text.strip() not in stems]
+            doc.total = len(doc.slots)
+            doc.candidates = list(doc.slots)
             info.parsed[rel] = (stamp, doc)
+            info.decided = None
         if doc.encrypted:
             if rel not in info.encrypted_files:
                 info.encrypted_files.append(rel)
@@ -137,15 +144,167 @@ def _docs(info: WolfGameInfo, log: LogFn) -> List[Tuple[str, str, bytes, wf.Wolf
         if info.utf8 is None:
             info.utf8 = doc.utf8
         docs.append((kind, rel, data, doc))
+    _select(info, docs)
     return docs
+
+
+CHANNEL_LABELS = {"call": "ortak olaya verilen metin", "cmd": "komut", "db": "veritabanı", "cmp": "karşılaştırma"}
+
+
+def _select(info: WolfGameInfo, docs) -> None:
+    """Belgelerde çevrilecek dizgeler: mesaj/seçenek/metin resmi ve dosya türü olmayan veritabanı alanları her zaman;
+    diğer kanallar değerlerine göre (text_discovery.decide_channels). Kanalı reddedilse de açık bir tam cümle tek
+    başına çevrilir. Karşılaştırılan değerler ve oyunun dosya adları hiçbir yerde çevrilmez."""
+    stamp = tuple(id(doc) for *_x, doc in docs)
+    if info.decided and info.decided[0] == stamp:
+        return
+    blocked = {s.text for *_x, doc in docs for s in doc.candidates if s.channel[:1] == ("cmp",)}
+    blocked |= _stems(info)
+    stats = td.decide_channels(((s.channel, unit(s.text)) for *_x, doc in docs for s in doc.candidates
+                                if s.channel and not s.context and s.channel[0] != "cmp"),
+                               info.lang, PROTECTED_WOLF, blocked)
+    accepted = {key for key, st in stats.items() if st.accepted}
+    for *_x, doc in docs:
+        chosen = []
+        for slot in doc.candidates:
+            text = unit(slot.text)
+            if slot.text.strip() in blocked or slot.channel[:1] == ("cmp",):
+                continue
+            if slot.context:
+                chosen.append(slot)
+            elif ((slot.channel in accepted and td.translatable(text, info.lang, PROTECTED_WOLF, blocked))
+                  or td.strong_sentence(text, info.lang, PROTECTED_WOLF)):
+                context = "dialogue" if "\n" in text or len(text) > 40 else "ui"
+                chosen.append(replace(slot, context=context))     # aday listesi değişmez (karar yinelenebilir)
+        doc.slots = chosen
+    info.decided = (stamp, accepted)
+
+
+def unit(text: str) -> str:
+    """Çevrilecek bölüm: iki dilli dizgide ("日本語\r\n[ENG]English") yalnızca kaynak dil bölümü."""
+    block = td.source_block(text)
+    return text[block[0]:block[1]] if block else text
+
+
+def _full_translations(docs, translations: Dict[str, str]) -> Dict[str, str]:
+    """İki dilli dizgilerin çevirisi: bölümün çevirisi dizginin içine yerleştirilir, diğer dil aynen kalır."""
+    out = dict(translations)
+    for *_x, doc in docs:
+        for slot in doc.slots:
+            block = td.source_block(slot.text)
+            if block:
+                new = translations.get(slot.text[block[0]:block[1]])
+                if new:
+                    out[slot.text] = slot.text[:block[0]] + new + slot.text[block[1]:]
+    return out
+
+
+# ── Oyunun okuduğu metin dosyaları (ör. Data/Import/UserText101.txt) ─────────
+_TEXT_EXT = (".txt", ".csv")
+_SKIP_DIRS = {"autobackup1", "autobackup2", "autobackup3", "_capri_backups", "save"}
+_CODE_IN_PATH = re.compile(r"\\[A-Za-z]+\[[^\]]*\]")
+
+
+def _references(docs) -> List[Tuple[Tuple[str, ...], str, bool]]:
+    """Oyun verisinde geçen dosya yolları: (klasörler, ad, adın sonu değişken mi).
+    "Data/Import/UserText\\cself[5].txt" → (("import",), "usertext", True)."""
+    refs = set()
+    for *_x, doc in docs:
+        for slot in doc.candidates:
+            text = slot.text.strip()
+            if "\n" in text or not re.search(r"\.(txt|csv)\b|/", text, re.I):
+                continue
+            path = _CODE_IN_PATH.sub("*", text).replace("\\", "/")
+            parts = [p for p in path.split("/") if p]
+            if not parts:
+                continue
+            name = re.sub(r"\.(txt|csv)$", "", parts[-1], flags=re.I).lower()
+            dirs = tuple(d for d in (re.sub(r"^<<[^>]*>>", "", p).lower() for p in parts[:-1]) if d and d != "data")
+            wildcard = "*" in name
+            name = name.split("*")[0]
+            if len(name) >= 3:
+                refs.add((dirs, name, wildcard))
+    return sorted(refs)
+
+
+def text_files(info: WolfGameInfo, docs=None) -> List[str]:
+    """Oyunun verisinde yolu geçen (klasörü ve adı ya da adının başı tutan) ve içinde kaynak dilde metin olan
+    .txt / .csv dosyaları. Geliştirici dökümleri gibi oyunun okumadığı dosyalar alınmaz."""
+    if info.text_files is not None:
+        return info.text_files
+    docs = docs if docs is not None else _docs(info, lambda m: None)
+    refs = _references(docs)
+    found = []
+    for path in sorted(info.data_dir.rglob("*")) if info.data_dir.is_dir() else []:
+        if path.suffix.lower() not in _TEXT_EXT or not path.is_file():
+            continue
+        rel = path.relative_to(info.data_dir)
+        dirs = tuple(p.lower() for p in rel.parts[:-1])
+        if any(part in _SKIP_DIRS for part in dirs):
+            continue
+        stem = path.stem.lower()
+        if not any((not ref_dirs or ref_dirs == dirs) and (stem == name or (wild and stem.startswith(name)))
+                   for ref_dirs, name, wild in refs):
+            continue
+        text, _enc = td.read_text_file(path.read_bytes())
+        lines = td.quoted_lines(text)
+        if sum(1 for line in lines if td.sentence_score(line.text, info.lang, PROTECTED_WOLF) >= td.TEXT) >= 3:
+            found.append(rel.as_posix())
+    info.text_files = found
+    return found
+
+
+def _file_lines(info: WolfGameInfo, rel: str):
+    raw = (info.data_dir / rel).read_bytes()
+    text, enc = td.read_text_file(raw)
+    lines = [line for line in td.quoted_lines(text) if td.translatable(line.text, info.lang, PROTECTED_WOLF)]
+    return text, enc, lines
+
+
+def _encode_text(text: str, enc: str) -> Tuple[bytes, bool]:
+    if enc in ("utf-8", "utf-8-sig"):
+        return (b"\xef\xbb\xbf" if enc == "utf-8-sig" else b"") + text.encode("utf-8"), False
+    data, lost = wf.encode(text, False, b"") if enc == "cp932" else (text.encode(enc, errors="replace"), False)
+    return data, lost
+
+
+def coverage(info: WolfGameInfo, log: LogFn = print):
+    """Oyunda kaynak dilde kalan cümleler (yer yer). Çeviri yazıldıktan sonra çağrılır."""
+    docs = _docs(info, log)
+    found = []
+    for _kind, rel, _data, doc in docs:
+        for slot in doc.candidates:
+            if slot.channel[:1] != ("cmp",):
+                label = CHANNEL_LABELS.get(slot.channel[0], "") if slot.channel else ""
+                found.append((f"{rel}" + (f" · {label}" if label else ""), unit(slot.text)))
+    for rel in text_files(info, docs):
+        text, _enc = td.read_text_file((info.data_dir / rel).read_bytes())
+        found += [(rel, line.text) for line in td.quoted_lines(text)]
+    return td.coverage(found, info.lang, PROTECTED_WOLF)
 
 
 def extract_texts(info: WolfGameInfo, log: LogFn = print) -> List[WolfText]:
     if info.archived:
         return preview_texts(info, log) if info.archive_supported else []
     out = []
-    for _kind, rel, _data, doc in _docs(info, log):
-        out += [WolfText(rel, s.text, s.context) for s in doc.slots if re.search(r"[^\W\d_]", PROTECTED_WOLF.sub("", s.text))]
+    docs = _docs(info, log)
+    for _kind, rel, _data, doc in docs:
+        out += [WolfText(rel, unit(s.text), s.context) for s in doc.slots
+                if re.search(r"[^\W\d_]", PROTECTED_WOLF.sub("", unit(s.text)))]
+    files = text_files(info, docs)
+    for rel in files:
+        out += [WolfText(rel, line.text, "dialogue") for line in _file_lines(info, rel)[2]]
+    found_by = defaultdict(int)
+    for *_x, doc in docs:
+        for slot in doc.slots:
+            if slot.channel and slot.channel[0] != "db":
+                found_by[CHANNEL_LABELS[slot.channel[0]]] += 1
+    info.extra_sources = dict(found_by)
+    if files:
+        info.extra_sources["metin dosyası"] = sum(1 for t in out if t.file in files)
+    if found_by or files:
+        log("WOLF RPG: ek kaynaklar — " + ", ".join(f"{n} dize ({label})" for label, n in found_by.items())
+            + (f"{', ' if found_by else ''}{len(files)} metin dosyası" if files else ""))
     version = "3.x (UTF-8)" if info.utf8 else "2.x (Shift-JIS)" if info.utf8 is False else ""
     info.label = "WOLF RPG " + version if version else "WOLF RPG"
     return out
@@ -190,19 +349,30 @@ def files_to_backup(info: WolfGameInfo) -> List[Path]:
         out.append(info.data_dir / rel)
         if kind == "db":
             out.append((info.data_dir / rel).with_suffix(".project"))
+    out += [info.data_dir / rel for rel in text_files(info)]
     return out
 
 
 def write_translations(info: WolfGameInfo, translations: Dict[str, str], log: LogFn = print) -> Tuple[int, int]:
     """(yazılan dize, harfi kayıplı dize). Dosyalar özgün hâllerinden üretilir (yedek geri yüklendikten sonra)."""
     written = lossy = 0
-    for _kind, rel, _data, doc in _docs(info, log):
-        new, changed, lost = wf.rebuild(doc, translations)
+    docs = _docs(info, log)
+    full = _full_translations(docs, translations)
+    for _kind, rel, _data, doc in docs:
+        new, changed, lost = wf.rebuild(doc, full)
         if not new:
             continue
         atomic_write(info.data_dir / rel, new)
         written += changed
         lossy += lost
+    for rel in text_files(info, docs):
+        text, enc, lines = _file_lines(info, rel)
+        new_text, changed = td.rewrite_lines(text, lines, translations)
+        if changed:
+            data, lost = _encode_text(new_text, enc)
+            atomic_write(info.data_dir / rel, data)
+            written += changed
+            lossy += changed if lost else 0
     if written:
         log(f"WOLF RPG: {written} dize yazıldı" + (f" ({lossy} dizede Shift-JIS'e sığmayan harf sadeleştirildi)" if lossy else ""))
     return written, lossy

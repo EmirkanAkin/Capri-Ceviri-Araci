@@ -1263,4 +1263,11 @@ EN = {
     "Maskot Capri göz kırpıyor ve konuşuyor": "Capri the mascot now blinks and talks",
     "Yetişkin (NSFW) sözlüğü artık varsayılan olarak açık": "The adult (NSFW) glossary is now on by default",
     "RPG Maker: eklenti dosyalarındaki sahneler de çevriliyor": "RPG Maker: scenes stored in plugin files are translated too",
+    "{0} cümle kaynak dilde kaldı": "{0} sentences left in the source language",
+    "En çok: {0}. Ayrıntılar teknik günlükte.": "Most in: {0}. Details are in the technical log.",
+    "Eklenti dosyalarında {0} metin bulundu (sahneler, açıklamalar)": "Found {0} texts in plugin files (scenes, descriptions)",
+    "Ek kaynak: {0} metin ({1})": "Extra source: {0} texts ({1})",
+    "ortak olaya verilen metin": "text passed to common events",
+    "komut": "command",
+    "metin dosyası": "text file",
 }
