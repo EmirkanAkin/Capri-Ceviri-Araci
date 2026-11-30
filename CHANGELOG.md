@@ -1,6 +1,10 @@
 # Capri — Değişim Günlüğü
 
 ## [1.1.1] - 2026-11-30
+### Ayarlar
+- **Yetişkin (NSFW) sözlüğü varsayılan olarak açık.** Eski kurulumlarda güncellemeyle bir kez açılıyor; sonra
+  kapatan için kapalı kalıyor.
+
 ### Maskot
 - **Göz kırpıyor ve konuşuyor:** Selam, bak, nasıl, çevirelim, dikkat ve başardık pozlarında Capri ara ara göz
   kırpıyor, söz balonu açılınca ağzı açılıp kapanıyor. Bu altı pozun çizimi yenilendi; kareler aynı çizimden

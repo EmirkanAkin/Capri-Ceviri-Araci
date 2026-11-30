@@ -479,6 +479,16 @@ def test_settings_file_with_wrong_shape_falls_back_to_defaults(tmp_path, monkeyp
     assert settings["target"] and settings["backup"] is True
 
 
+def test_adult_glossary_is_on_by_default_and_turned_on_once_for_old_installs(tmp_path, monkeypatch):
+    monkeypatch.setattr(app_modern, "SETTINGS_FILE", tmp_path / "settings.json")
+    assert app_modern.load_settings()["nsfw"] is True                       # yeni kurulum
+    (tmp_path / "settings.json").write_text('{"nsfw": false}', encoding="utf-8")
+    old = app_modern.load_settings()
+    assert old["nsfw"] is True and old["nsfw_default_on"] is True           # eski kurulum: bir kez açılır
+    (tmp_path / "settings.json").write_text('{"nsfw": false, "nsfw_default_on": true}', encoding="utf-8")
+    assert app_modern.load_settings()["nsfw"] is False                      # sonra kapatan kapalı kalır
+
+
 def test_failed_backup_leaves_no_half_backup_behind(tmp_path, monkeypatch):
     root = tmp_path / "g"
     (root / "data").mkdir(parents=True)

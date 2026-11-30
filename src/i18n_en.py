@@ -1261,4 +1261,5 @@ EN = {
     "Durdur düğmesi çeviriyi hemen durduruyor": "The Stop button now stops the translation right away",
     "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor": "RPG Maker MV: the fallback font is added to every font in the game",
     "Maskot Capri göz kırpıyor ve konuşuyor": "Capri the mascot now blinks and talks",
+    "Yetişkin (NSFW) sözlüğü artık varsayılan olarak açık": "The adult (NSFW) glossary is now on by default",
 }

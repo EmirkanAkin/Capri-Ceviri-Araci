@@ -84,7 +84,7 @@ LOCAL_MODELS = ("opus", "nllb")          # Ekran kartında çalışan çevrimdı
 TURKISH_ONLY_MODELS = ("opus",)           # OPUS-MT yalnızca EN→TR; NLLB-200 çok dilli
 GLOSSARY_FILES = {"general": "glossary.json", "rpgmaker": "glossary_rpgm.json", "nsfw": "glossary_nsfw.json"}
 DEFAULT_SETTINGS = {
-    "source": "en", "target": "tr", "model": "gemini", "nsfw": False, "backup": True, "quality_pass": False,
+    "source": "en", "target": "tr", "model": "gemini", "nsfw": True, "backup": True, "quality_pass": False,
     "gpu_auto": True,
     "ocr_hotkey": "Ctrl+Shift+T", "pin_hotkey": "Ctrl+Shift+Y", "ocr_model": "",
     "ocr_interval": 350, "ocr_place": "below",
@@ -104,6 +104,7 @@ WHATS_NEW = [
     "Durdur düğmesi çeviriyi hemen durduruyor",
     "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor",
     "Maskot Capri göz kırpıyor ve konuşuyor",
+    "Yetişkin (NSFW) sözlüğü artık varsayılan olarak açık",
 ]
 UI_PORT = 42001
 QUEUE_ASK_TIMEOUT = 60      # toplu çeviride onay sorusu en çok bu kadar bekler
@@ -700,6 +701,9 @@ def load_settings() -> Dict[str, Any]:
     first_run = not SETTINGS_FILE.exists()
     saved = _read_json(SETTINGS_FILE, {})
     settings.update(saved if isinstance(saved, dict) else {})
+    if not settings.get("nsfw_default_on"):
+        # 1.1.1: yetişkin sözlüğü varsayılan olarak açık. Eski kurulumlarda bir kez açılır; sonra kapatan kapalı tutar.
+        settings["nsfw"] = settings["nsfw_default_on"] = True
     if not settings.get("ui_language"):
         # Yeni kullanıcı: arayüz ve hedef dil Windows'un dilinden. Mevcut kullanıcı Türkçe kullanıyordu: değişmez.
         import i18n
