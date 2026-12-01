@@ -17,6 +17,7 @@ import os
 import pickle
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -739,6 +740,9 @@ def generate_compiled_templates(info: GameInfo, log: LogFn = print):
         shutil.copytree(generated, tl_dir, dirs_exist_ok=True)
         repair_say_prefixes(tl_dir, log)
         log(f"Derlenmiş oyun şablonu: {len(files)} dosya")
+        added = add_marked_strings(tl_dir, info.language, source_dir.rglob("*.rpyc"))
+        if added:
+            log(f"Ekranlardaki _() metinlerinden {added} tanesi şablonda yoktu; eklendi")
 
     # The RPYC extractor handles game dialogue and strings. Ren'Py itself can
     # still generate engine/common strings without source RPY files.
@@ -765,6 +769,62 @@ def generate_compiled_templates(info: GameInfo, log: LogFn = print):
     files = list(tl_dir.rglob("*.rpy"))
     log(f"Şablon hazır: {len(files)} dosya")
     return tl_dir
+
+
+# Derlenmiş betikte çevrilebilir olarak işaretlenmiş metin: _("…") — ekran (screen) kodu kaynak metniyle saklanır
+_MARKED = re.compile(rb'(?<![\w.])_\(\s*"((?:[^"\\\n]|\\.)*)"\s*\)')
+_OLD = re.compile(r'^\s*old\s+"((?:[^"\\]|\\.)*)"', re.M)
+MARKED_FILE = "capri_screen_strings.rpy"
+
+
+def rpyc_marked_strings(data: bytes) -> list[str]:
+    """Bir .rpyc içindeki _("…") metinleri (kaynaktaki yazılışıyla). RPC2: yuva tablosu, 1. yuva zlib'li AST."""
+    body = b""
+    try:
+        if data.startswith(b"RENPY RPC2"):
+            pos = 10
+            while pos + 12 <= len(data):
+                slot, start, length = struct.unpack("<III", data[pos:pos + 12])
+                pos += 12
+                if slot == 0:
+                    break
+                if slot == 1:
+                    body = zlib.decompress(data[start:start + length])
+                    break
+        else:
+            body = zlib.decompress(data)
+    except (zlib.error, struct.error):
+        return []
+    out = []
+    for raw in _MARKED.findall(body):
+        text = raw.decode("utf-8", errors="ignore")
+        if re.search(r"[^\W\d_]", text) and text not in out:
+            out.append(text)
+    return out
+
+
+def add_marked_strings(tl_dir: Path, language: str, rpyc_files) -> int:
+    """rpycdec şablonunun atladığı _() metinlerini (ör. yardım ekranları, label _(…)) ayrı bir strings dosyasına
+    ekler. Şablonda zaten olanlar yazılmaz: Ren'Py aynı metnin ikinci çevirisini hata sayar."""
+    existing = set()
+    for path in Path(tl_dir).rglob("*.rpy"):
+        if path.name != MARKED_FILE:
+            existing.update(_OLD.findall(path.read_text(encoding="utf-8-sig", errors="replace")))
+    missing: list[str] = []
+    for rpyc in rpyc_files:
+        try:
+            found = rpyc_marked_strings(Path(rpyc).read_bytes())
+        except OSError:
+            continue
+        missing += [text for text in found if text not in existing and text not in missing]
+    target = Path(tl_dir) / MARKED_FILE
+    if not missing:
+        target.unlink(missing_ok=True)
+        return 0
+    body = "".join(f'    old "{text}"\n    new ""\n\n' for text in missing)
+    target.write_text(f"# Capri: derlenmiş ekranlardaki _() metinleri\n\ntranslate {language} strings:\n\n{body}",
+                      encoding="utf-8")
+    return len(missing)
 
 
 def repair_say_prefixes(tl_dir: Path, log: LogFn = print) -> dict[str, int]:

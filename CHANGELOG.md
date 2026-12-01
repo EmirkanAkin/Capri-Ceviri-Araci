@@ -7,6 +7,10 @@
   cümleleri dosya dosya bildiriliyor. Motorun kendi dosyaları, kayıtlar, editör yedekleri, benioku / yama notları ve
   rastgele ikili gürültü sayılmıyor; Japonca / Çince kaynakta boşluk ve yakut etiketleri farkı yok sayılıyor.
   RPG Maker MV / MZ ve WOLF kendi (daha keskin) denetimlerini kullanmaya devam ediyor.
+- **Ren'Py (yalnız .rpyc ile gelen oyunlar): ekran metinleri.** Derlenmiş betiklerden şablon çıkarılırken yardım
+  ekranları ve `label _(…)` gibi bazı `_()` metinleri atlanıyordu. Artık .rpyc içindeki `_()` metinleri okunup
+  şablonda olmayanlar ayrı bir strings dosyasına ekleniyor (zaten olanlar tekrar yazılmıyor). Ren'Py'nin örnek
+  oyununda gözden kaçan ekran metni 18'den 0'a indi.
 
 ## [1.1.1] - 2026-12-01
 ### Metin bulma motoru
