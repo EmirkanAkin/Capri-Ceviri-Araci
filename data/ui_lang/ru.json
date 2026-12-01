@@ -994,6 +994,7 @@
 "Unity: Naninovel görsel romanları dosyadan çevriliyor (BepInEx gerekmez)": "Unity: визуальные новеллы на Naninovel переводятся из файлов (без BepInEx)",
 "Unity: PlayMaker, UI Text/TextMeshPro ve data.unity3d metinleri BepInEx'siz çevriliyor": "Unity: тексты PlayMaker, UI Text/TextMeshPro и data.unity3d переводятся без BepInEx",
 "Unity: oyunun fontunda olmayan harfler tek tıkla ekleniyor": "Unity: буквы, которых нет в шрифте игры, добавляются одним нажатием",
+"Unity: oyunun hazır İngilizce çeviri paketi (XUnity) Türkçeye çevriliyor": "Unity: готовый английский пакет перевода игры (XUnity) переводится на турецкий",
 "Unreal paketleri artık açılabiliyor.": "Теперь можно открывать пакеты Unreal.",
 "Unreal {0} · Proje: {1}": "Unreal {0} · Проект: {1}",
 "Unreal: oyun klasörüne gereksiz dosya bırakılmıyor": "Unreal: в папке игры больше не остаются лишние файлы",
