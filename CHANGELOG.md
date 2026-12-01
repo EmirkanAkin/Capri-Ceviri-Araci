@@ -1,6 +1,6 @@
 # Capri — Değişim Günlüğü
 
-## [Yayımlanmadı]
+## [1.1.1] - 2026-12-01
 ### Metin bulma motoru
 - **Bilinen yerlerin dışı da okunuyor.** Capri her motorda yalnız bilinen komutları (mesaj, seçenek…) okuyordu; metni
   başka yoldan geçiren oyunların büyük kısmı İngilizce kalıyordu. Artık her dizgi bulunduğu yerle ("kanal": ör. "ortak
