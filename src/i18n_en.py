@@ -1274,4 +1274,5 @@ EN = {
     "Çeviriden sonra oyunda kaynak dilde kalan cümleler bildiriliyor": "After translating, Capri reports sentences still left in the source language",
     "Oyunda hazır çeviri paketi (XUnity, {0}): {1} metin. Türkçe bu paketten yapılır, XUnity Türkçeye geçirilir.": "Ready-made translation pack in the game (XUnity, {0}): {1} texts. Turkish is made from this pack and XUnity is switched to Turkish.",
     "Unity: oyunun hazır İngilizce çeviri paketi (XUnity) Türkçeye çevriliyor": "Unity: the game's ready-made English translation pack (XUnity) is translated into Turkish",
+    "Capri'nin çeviriye almadığı {0} cümle bulundu (en çok: {1}). Bu metinler oyunda kaynak dilde kalabilir; ayrıntılar teknik günlükte.": "Found {0} sentences Capri did not pick up for translation (most in: {1}). They may stay in the source language in the game; details are in the technical log.",
 }

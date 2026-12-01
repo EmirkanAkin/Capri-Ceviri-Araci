@@ -1,5 +1,13 @@
 # Capri — Değişim Günlüğü
 
+## [Yayımlanmadı]
+### Metin bulma
+- **Gözden kaçan metin, her motorda.** Analizde ve çeviri bitince oyunun dosyaları motordan bağımsız taranıyor
+  (metin dosyaları, betikler, sıkıştırılmamış ikili veri); oyunda olup Capri'nin çeviriye almadığı kaynak dil
+  cümleleri dosya dosya bildiriliyor. Motorun kendi dosyaları, kayıtlar, editör yedekleri, benioku / yama notları ve
+  rastgele ikili gürültü sayılmıyor; Japonca / Çince kaynakta boşluk ve yakut etiketleri farkı yok sayılıyor.
+  RPG Maker MV / MZ ve WOLF kendi (daha keskin) denetimlerini kullanmaya devam ediyor.
+
 ## [1.1.1] - 2026-12-01
 ### Metin bulma motoru
 - **Bilinen yerlerin dışı da okunuyor.** Capri her motorda yalnız bilinen komutları (mesaj, seçenek…) okuyordu; metni

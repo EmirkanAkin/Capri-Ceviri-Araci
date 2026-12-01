@@ -265,6 +265,7 @@
 "Capri'nin içinde · internetsiz": "Встроено в Capri · офлайн",
 "Capri'nin içinde çalışan çeviri modelleri. Ek program, internet ya da kota gerekmez.": "Модели перевода, работающие внутри Capri. Без дополнительных программ, интернета и квот.",
 "Capri'nin kurduğu BepInEx dosyaları silinecek, değişen dosyalar geri yüklenecek.": "Файлы BepInEx, установленные Capri, будут удалены, изменённые файлы восстановлены.",
+"Capri'nin çeviriye almadığı {0} cümle bulundu (en çok: {1}). Bu metinler oyunda kaynak dilde kalabilir; ayrıntılar teknik günlükte.": "Найдено {0} предложений, которые Capri не взял в перевод (больше всего: {1}). Они могут остаться на исходном языке; подробности в техническом журнале.",
 "Capri'siz yama (zip)": "Патч без Capri (zip)",
 "Capri'siz yama hazır": "Патч без Capri готов",
 "Capri'siz yama: arkadaşın tek zip'le uygular, tek tıkla geri alır": "Патч без Capri: друг ставит его из одного zip и откатывает в один клик",

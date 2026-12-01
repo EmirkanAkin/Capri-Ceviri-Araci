@@ -27,7 +27,7 @@ import traceback
 import uuid
 import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import paths
 paths.harden_stdio()
@@ -1769,6 +1769,7 @@ class CapriBridge:
         if analysis is None:
             analysis = getattr(self, f"_analyze_{game['type']}")(game)
             self._prepare_analysis(game, analysis)
+            self._safely(lambda: self._gap_advice(game, analysis))
             self._save_analysis(game, analysis)
         game["analysis"] = analysis
         current = self._library.get(game["root"]) or {}
@@ -2321,6 +2322,8 @@ class CapriBridge:
         self._record_review(self._cache_path(), failed, self._project_glossary().get("terms") or {},
                             set((game.get("compile_check") or {}).get("reverted_sources") or ()) | set(overflow), cache)
         self._safely(lambda: self._learn_memory(self._cache_path(), cache))
+        if not self._own_coverage(game) and written:
+            self._safely(lambda: self._report_coverage(*self._gaps(game, cache.keys())))
         note = game.pop("result_note", None)
         if note and not written:     # köprü kuruldu ama henüz yazılacak satır yok: "tamamlandı" denmez
             self._library.upsert(game["root"], status="analyzed", last_action="BepInEx kuruldu", last_action_at=time.time())
@@ -3018,9 +3021,41 @@ class CapriBridge:
             return write_translations_vxace(info.data_dir, translations, self._log, engine_type=info.engine_type)
         written = write_translations_mv_mz(info.data_dir, translations, self._log, language=self._settings["target"])
         self._rpgm_font_fix(info)
-        import rpgm_coverage
-        self._safely(lambda: self._report_coverage(*rpgm_coverage.coverage(info.data_dir)))
+        if info.engine_type in ("mv", "mz"):
+            import rpgm_coverage
+            self._safely(lambda: self._report_coverage(*rpgm_coverage.coverage(info.data_dir)))
         return written
+
+    @staticmethod
+    def _own_coverage(game: Dict[str, Any]) -> bool:
+        """Motorun kendi (daha keskin) kapsam denetimi var mı: RPG Maker MV / MZ ve WOLF."""
+        info = game.get("info")
+        return game["type"] == "wolf" or (game["type"] == "rpgmaker" and getattr(info, "engine_type", "") in ("mv", "mz"))
+
+    def _gaps(self, game: Dict[str, Any], originals: Iterable[str]):
+        import coverage_scan
+        return coverage_scan.gaps(Path(game["root"]), originals)
+
+    def _gap_advice(self, game: Dict[str, Any], analysis: Dict[str, Any]) -> None:
+        """Analizde: oyunun dosyalarında olup Capri'nin çeviriye almadığı kaynak dil cümleleri (motordan bağımsız)."""
+        texts = game.get("texts")
+        if self._own_coverage(game) or not texts:
+            return
+        originals = [t.original for t in texts]
+        if game["type"] == "unity":
+            import unity_xunity
+            pack = unity_xunity.find_pack(Path(game["root"]), self._settings["source"], self._settings["target"])
+            originals += pack.values if pack else []
+        total, leftovers = self._gaps(game, originals)
+        if total < 10:
+            return
+        self._log(f"Gözden kaçan metin: çeviriye alınmayan {_n(total)} cümle")
+        for item in leftovers[:8]:
+            self._log(f"  {item.where}: {_n(item.count)} · ör. {' | '.join(s[:60] for s in item.samples)}")
+        top = ", ".join(f"{item.where} ({_n(item.count)})" for item in leftovers[:3])
+        analysis.setdefault("advice", []).append({"tone": "warn", "text": (
+            f"Capri'nin çeviriye almadığı {_n(total)} cümle bulundu (en çok: {top}). Bu metinler oyunda kaynak dilde "
+            "kalabilir; ayrıntılar teknik günlükte.")})
 
     def _report_coverage(self, total: int, leftovers: List[Any]) -> None:
         """Kapsam denetimi: çeviri yazıldıktan sonra oyunda kaynak dilde kalan cümleler. Az sayıda kalan (isim, sistem

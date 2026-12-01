@@ -48,6 +48,7 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF) |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma denetimi |
+| `coverage_scan.py` | Motordan bağımsız "gözden kaçan metin" taraması: oyunun dosyalarında olup çeviriye alınmayan kaynak dil cümleleri (analizde ve çeviri sonunda) |
 | `text_discovery.py` | Çevrilecek metni bulma: cümle puanı, kanal kararı, oyunun okuduğu metin dosyaları, iki dilli dizgiler, kapsam denetimi (motordan bağımsız) |
 | `translation_plan.py` | Çeviri planı: deneme sınırı, karma motor ve bağlam; bütün çeviri yolları modele göndermeden önce uygular |
 | `editor_tools.py` | Editör araçları: bul ve değiştir (etiketlere dokunmaz), tutarlılık grupları, TMX alışverişi |

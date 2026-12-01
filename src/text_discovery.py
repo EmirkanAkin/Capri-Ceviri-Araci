@@ -32,13 +32,15 @@ need like look make made take took say said tell told give gave one two three go
 still even also really already maybe something nothing anything everything someone anyone everyone somewhere""".split())
 _TR = set("""ve bir bu da de ne için ile mi mı mu mü çok daha ama gibi ben sen biz siz onlar evet hayır var yok değil
 şey nasıl neden şimdi bana sana beni seni olan kadar sonra önce her hiç bile vay hadi tamam peki yani şu bunu şunu
-burada orada artık hemen sadece belki""".split())
+burada orada artık hemen sadece belki
+degil cok sey nasil simdi guzel gercekten tesekkur sag ol haydi valla basim yasasin iyi misin""".split())
 _TR_LETTERS = re.compile(r"[ğışĞİŞçöüÇÖÜ]")
-_CJK = re.compile(r"[぀-ヿ㐀-䶿一-鿿가-힯ｦ-ﾟ]")
+_CJK = re.compile(r"[\u3040-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")   # ・ (U+30FB) noktalama, sayılmaz
 _PATH = re.compile(r"^[\w ./\\()\-\[\]~]+\.(png|jpe?g|bmp|gif|webp|ogg|wav|mp3|m4a|mid|midi|mps|dat|txt|csv|json|js|ttf|otf"
                    r"|woff2?|ico|webm|mp4|avi|wolf|rpgmvp|png_|ogg_)$", re.I)
 _URL = re.compile(r"https?://|www\.\w", re.I)
-_CODE = re.compile(r"=>|\bfunction\b|\$game|\$data|\bthis\.|[;{}]|\b\w+\(\s*\)|==|!=|&&|\|\||\bnew\s+[A-Z]")
+_CODE = re.compile(r"=>|\bfunction\b|\$game|\$data|\bthis\.|[;{}]|\b\w+\(\s*\)|==|!=|&&|\|\||\bnew\s+[A-Z]"
+                   r"|^\s*(?:local|elseif|end|var|let|const|import|def|class)\b|^\s*(?:if|for|while)\b.*\b(?:then|do)\s*$")
 _IDENT = re.compile(r"^[A-Za-z_$][\w$]*$")
 _IDENT_SHAPE = re.compile(r"_|[a-z][A-Z]|^[A-Z0-9_]+$|\d")     # snake_case, camelCase, SABİT, rakamlı
 _WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
@@ -58,6 +60,8 @@ def sentence_score(text: str, lang: str = "en", protect: Optional[Pattern[str]] 
     if not t or len(t) > 8000 or _PATH.match(t) or _URL.search(t):
         return 0.0
     if lang in CJK_LANGS:
+        if _CODE.search(t):
+            return 0.0                                     # kod satırı (Japonca yorumlu betik)
         cjk = len(_CJK.findall(t))
         return 0.0 if cjk < 2 else min(1.0, 0.4 + cjk / 10)
     letters = sum(ch.isalpha() for ch in t)
