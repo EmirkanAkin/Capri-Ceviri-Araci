@@ -13,6 +13,11 @@
 - **RPG Maker MV / MZ:** Eklenti dosyalarındaki karakter tanımları ve açıklamalar (hesaplanan anahtarlı diziler dahil) ve
   olay betiklerindeki (355/655, 122) gösterilen metinler de çevriliyor. Denenen oyunda kalan İngilizce cümle 22.678'den
   3'e indi.
+- **Unity: oyunda hazır çeviri paketi.** Bazı oyunların İngilizcesi oyun dosyalarında değil, BepInEx/XUnity ile gelen
+  bir çeviri paketinde (`BepInEx/Translation/en/Text`, çoğu zaman hayran çevirisi). Capri Japonca senaryoyu
+  "İngilizceden" çevirmeye çalışıyor, Japonca satırlar olduğu gibi kalıyordu. Artık paketin İngilizcesi çevrilip aynı
+  dosya adlarıyla `Translation/tr/Text`'e yazılıyor, XUnity Türkçeye geçiriliyor ve fontta Türkçe harf yoksa XUnity'nin
+  yedek fontu açılıyor. Ayar dosyası yedekleniyor, yeni dosyalar Yedekler'den geri alınabiliyor.
 - **Kapsam denetimi:** Çeviri yazıldıktan sonra oyunda kaynak dilde kalan cümleler sayılıyor; çoksa nerede kaldıkları
   bildiriliyor (ayrıntılar teknik günlükte). Analizde de bilinen komutların dışından gelen metinler ayrıca gösteriliyor.
 

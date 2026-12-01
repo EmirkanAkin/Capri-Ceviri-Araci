@@ -781,6 +781,7 @@
 "Oyuna özel bir ad ya da terim kaynakta var ama çeviride yok. Editörde turuncu görünürler.": "Um nome ou termo do jogo está no original, mas não na tradução. Aparecem em laranja no editor.",
 "Oyunda bu dilin çeviri klasörü yok; önce çeviriyi başlatın.": "O jogo não tem uma pasta de tradução para este idioma; inicie a tradução primeiro.",
 "Oyunda daha önce yapılmış {0} çeviri dosyaları var; mevcut çalışmanın üzerine devam edilir.": "O jogo já possui {0} arquivos de tradução; o trabalho continua sobre eles.",
+"Oyunda hazır çeviri paketi (XUnity, {0}): {1} metin. Türkçe bu paketten yapılır, XUnity Türkçeye geçirilir.": "Pacote de tradução pronto no jogo (XUnity, {0}): {1} textos. O turco é feito a partir deste pacote e o XUnity muda para turco.",
 "Oyunda şu harfler fontta bulunamadı ve kutu olarak görünüyor: {0} ({1}). 'Baştan çevir' bu harfleri en yakın harfle yazar (ğ→g, ş→s).": "No jogo estas letras faltavam na fonte e aparecem como quadrados: {0} ({1}). 'Traduzir de novo' as escreve com a letra mais próxima (ğ→g, ş→s).",
 "Oyunlar sırayla çevriliyor. Durdurursan çevrilen satırlar kaybolmaz.": "Os jogos são traduzidos um por um. Se parar, as linhas traduzidas são mantidas.",
 "Oyunları sıraya ekle, gece boyunca teker teker çevrilsin. Kartlardaki ▶ düğmesiyle de ekleyebilirsin.": "Adicione jogos à fila e deixe-os ser traduzidos um a um durante a noite. Você também pode usar o botão ▶ dos cartões.",

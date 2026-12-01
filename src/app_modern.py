@@ -1986,20 +1986,25 @@ class CapriBridge:
         texts = extract_texts_unity(info, log=self._log)
         if info.typed_reader_missing and not game.get("reader_declined"):
             texts, info = self._offer_unity_reader(game, info, texts)
+        texts, pack = self._with_xunity_pack(info, texts)
         game["texts"] = texts
-        unique = len({t.original for t in texts if t.original.strip()})
+        unique = len({t.original for t in texts if t.original.strip()}) + (len(pack.values) if pack else 0)
         notes = [
             f"{info.game_title} · Unity {info.runtime}",
             f"Lokalizasyon varlığı: {len(info.localization_text_assets)}",
             "Font: Türkçe karakter uyumlu" if info.font_turkish_support
             else f"Font: eksik karakterler {''.join(info.missing_font_chars)}",
-            f"Çevrilebilir metin: {_n(len(texts))} satır ({_n(unique)} benzersiz)",
+            f"Çevrilebilir metin: {_n(len(texts) + (len(pack.pairs) if pack else 0))} satır ({_n(unique)} benzersiz)",
         ]
+        if pack:
+            notes.append(f"Oyunda hazır çeviri paketi (XUnity, {pack.lang}): {_n(len(pack.values))} metin. "
+                         "Türkçe bu paketten yapılır, XUnity Türkçeye geçirilir.")
         import bepinex_installer
         utage = sum(1 for t in texts if t.format_type == "utage")
         typed = info.typed_counts
         localized = sum(1 for t in texts if t.format_type in ("loc_file", "loc_bundle"))
-        needed = not texts or (info.runtime == "IL2CPP" and not utage and not typed and not localized)
+        needed = (not texts and not pack) or (info.runtime == "IL2CPP" and not utage and not typed and not localized
+                                                and not pack)
         installed = bepinex_installer.is_installed(info.root)
         if utage:
             notes.append(f"Utage senaryosu açık: {_n(utage)} satır. BepInEx gerekmez; oyunda English'i seç.")
@@ -2046,10 +2051,19 @@ class CapriBridge:
                       + (self._font_advice(info) if not info.font_turkish_support else []),
             "bepinex": {"needed": needed, "installed": installed,
                         "managed": bepinex_installer.manifest_file(Path(info.root)) is not None},
-            "sample": texts[0].original if texts else "",
-            "summary": f"{_n(len(texts))} satır ({_n(unique)} benzersiz) bulundu.",
+            "sample": texts[0].original if texts else (pack.values[0] if pack else ""),
+            "summary": f"{_n(len(texts) + (len(pack.pairs) if pack else 0))} satır ({_n(unique)} benzersiz) bulundu.",
             "meta": f"{_n(unique)} satır",
         }
+
+    def _with_xunity_pack(self, info: Any, texts: List[Any]) -> Tuple[List[Any], Any]:
+        """Oyunun gösterdiği dil XUnity çeviri paketinden geliyorsa (ör. hayran İngilizcesi) paket ve paketin
+        karşılığını verdiği metinler dışındaki metinler. Paketteki satırlar oyun dosyasında ayrıca çevrilmez."""
+        import unity_xunity
+        pack = unity_xunity.find_pack(info.root, self._settings["source"], self._settings["target"])
+        if pack:
+            texts = [t for t in texts if t.original.strip() not in pack.pairs]
+        return texts, pack
 
     def _analyze_unreal(self, game: Dict[str, Any]) -> Dict[str, Any]:
         from engine_unreal import detect_unreal_game, extract_texts_unreal
@@ -2777,12 +2791,15 @@ class CapriBridge:
         game["info"] = info
         self._stage("prepare", "Oyunun metinleri hazırlanıyor")
         texts = game["texts"] if game["texts"] is not None else extract_texts_unity(info, self._log)
-        unique = sorted({t.original for t in texts if t.original.strip()})
+        texts, pack = self._with_xunity_pack(info, texts)
+        if pack:
+            self._log(f"Hazır çeviri paketi (XUnity, {pack.lang}): {_n(len(pack.values))} metin bu paketten çevrilecek")
+        unique = sorted({t.original for t in texts if t.original.strip()} | set(pack.values if pack else ()))
         # İzin çeviriden önce istenir: "hayır" denirse boşuna API harcanmaz
         use_bridge = False
         # Utage gibi senaryosu dosyada açık oyunlar IL2CPP olsa da köprüye ihtiyaç duymaz
         scenario_in_files = any(t.format_type in ("utage", "typed", "loc_file", "loc_bundle") for t in texts)
-        if not texts or (info.runtime == "IL2CPP" and not scenario_in_files):
+        if not pack and (not texts or (info.runtime == "IL2CPP" and not scenario_in_files)):
             import bepinex_installer
             installed = is_bepinex_installed(info.root)
             use_bridge = self._ask("BepInEx köprüsü", (
@@ -2807,6 +2824,11 @@ class CapriBridge:
             files |= {info.data_dir / t.source_file for t in texts if t.format_type in ("utage", "tsv_col", "i2", "typed")}
             loc_backup, loc_created = localization_outputs(info, texts, s["target"])
             files |= set(loc_backup)
+            if pack:
+                import unity_xunity
+                pack_backup, pack_created = unity_xunity.outputs(pack, s["target"])
+                files |= set(pack_backup)
+                loc_created = list(loc_created) + pack_created
             if files or loc_created:
                 self._stage("backup", "Orijinal dosyalar yedekleniyor")
                 create_game_backup(info.root, "unity", sorted(files), log=self._log, created=loc_created)
@@ -2828,6 +2850,8 @@ class CapriBridge:
         self._stage("write", "Çeviri oyuna yazılıyor")
         info.runtime_missing = set((self._library.get(game["root"]) or {}).get("runtime_missing") or "")
         written = write_translations_unity(info, translations, texts, self._log, target_lang=s["target"]) if texts else 0
+        if pack:
+            written += self._write_xunity_pack(info, pack, translations)
         game["texts"] = None  # Varlıklar değişti; bir sonraki analizde yeniden okunur
         game["analysis"] = None
 
@@ -3754,9 +3778,21 @@ class CapriBridge:
         from engine_unity import detect_unity_game, extract_texts_unity, write_translations_unity
         self._restore_originals(game)
         info = detect_unity_game(game["root"])
-        texts = extract_texts_unity(info, self._log)
+        texts, pack = self._with_xunity_pack(info, extract_texts_unity(info, self._log))
         info.runtime_missing = set((self._library.get(game["root"]) or {}).get("runtime_missing") or "")
-        return write_translations_unity(info, cache, texts, self._log, target_lang=self._settings["target"])
+        written = write_translations_unity(info, cache, texts, self._log, target_lang=self._settings["target"])
+        return written + (self._write_xunity_pack(info, pack, cache) if pack else 0)
+
+    def _write_xunity_pack(self, info: Any, pack: Any, translations: Dict[str, str]) -> int:
+        """Türkçe çeviri paketini yazar, XUnity'yi hedef dile geçirir; oyunun fontunda hedef dilin harfleri yoksa
+        XUnity'nin yedek fontunu açar (paketteki metin oyun içinde XUnity'nin fontuyla çizilir)."""
+        import unity_xunity
+        from unity_bepinex import font_fallback_configured, set_font_fallback
+        target = self._settings["target"]
+        written = unity_xunity.write_pack(pack, translations, target, self._log)
+        if not info.font_turkish_support and not font_fallback_configured(Path(info.root)):
+            self._safely(lambda: set_font_fallback(Path(info.root), target, log=self._log))
+        return written
 
     def _offer_unity_reader(self, game: Dict[str, Any], info: Any, texts: List[Any]):
         """Bileşen okuyucusu gerekli ama kurulu değil: bir kez izin istenir, indirilip metinler yeniden okunur."""

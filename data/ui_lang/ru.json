@@ -781,6 +781,7 @@
 "Oyuna özel bir ad ya da terim kaynakta var ama çeviride yok. Editörde turuncu görünürler.": "Имя или термин игры есть в оригинале, но не в переводе. В редакторе они выделены оранжевым.",
 "Oyunda bu dilin çeviri klasörü yok; önce çeviriyi başlatın.": "В игре нет папки переводов для этого языка; сначала запустите перевод.",
 "Oyunda daha önce yapılmış {0} çeviri dosyaları var; mevcut çalışmanın üzerine devam edilir.": "В игре уже есть файлы перевода ({0}); работа продолжается поверх них.",
+"Oyunda hazır çeviri paketi (XUnity, {0}): {1} metin. Türkçe bu paketten yapılır, XUnity Türkçeye geçirilir.": "В игре есть готовый пакет перевода (XUnity, {0}): {1} текстов. Турецкий делается из него, XUnity переключается на турецкий.",
 "Oyunda şu harfler fontta bulunamadı ve kutu olarak görünüyor: {0} ({1}). 'Baştan çevir' bu harfleri en yakın harfle yazar (ğ→g, ş→s).": "В игре этих букв не было в шрифте, они показываются квадратиками: {0} ({1}). «Перевести заново» запишет их ближайшей буквой (ğ→g, ş→s).",
 "Oyunlar sırayla çevriliyor. Durdurursan çevrilen satırlar kaybolmaz.": "Игры переводятся по очереди. При остановке переведённые строки сохраняются.",
 "Oyunları sıraya ekle, gece boyunca teker teker çevrilsin. Kartlardaki ▶ düğmesiyle de ekleyebilirsin.": "Добавьте игры в очередь — они переведутся по одной за ночь. Можно также нажать ▶ на карточке.",

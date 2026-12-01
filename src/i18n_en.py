@@ -1272,4 +1272,5 @@ EN = {
     "metin dosyası": "text file",
     "Yeni metin bulma motoru: oyunlarda gözden kaçan metinler de çevriliyor": "New text finder: texts that used to be missed in games are translated too",
     "Çeviriden sonra oyunda kaynak dilde kalan cümleler bildiriliyor": "After translating, Capri reports sentences still left in the source language",
+    "Oyunda hazır çeviri paketi (XUnity, {0}): {1} metin. Türkçe bu paketten yapılır, XUnity Türkçeye geçirilir.": "Ready-made translation pack in the game (XUnity, {0}): {1} texts. Turkish is made from this pack and XUnity is switched to Turkish.",
 }
