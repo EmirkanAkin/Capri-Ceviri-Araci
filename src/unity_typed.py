@@ -189,11 +189,11 @@ def _generator_class():
     return FixedGenerator
 
 
-def wants_reader(info: Any, other_texts: int) -> bool:
-    """Bu oyunda bileşen okuyucusu işe yarar mı: tek paket (data.unity3d) ya da başka çevrilebilir metin yok."""
+def wants_reader(info: Any, other_texts: int = 0) -> bool:
+    """Bu oyunda bileşen okuyucusu işe yarar mı: oyunun tip bilgisi (Managed/*.dll ya da IL2CPP) varsa her zaman.
+    Başka yerde birkaç metin bulunması bileşenlerde metin olmadığını göstermez (Naninovel, özel diyalog bileşenleri)."""
     data_dir = Path(info.data_dir)
-    has_types = (data_dir / "Managed").is_dir() or (Path(info.root) / "GameAssembly.dll").is_file()
-    return has_types and ((data_dir / "data.unity3d").is_file() or not other_texts)
+    return (data_dir / "Managed").is_dir() or (Path(info.root) / "GameAssembly.dll").is_file()
 
 
 def attach_generator(env: Any, info: Any, log: LogFn = print) -> bool:
@@ -558,6 +558,77 @@ def tmp_effective_glyphs(objects: Dict[Tuple[str, int], Any], fonts: Dict[Tuple[
     return result or set()
 
 
+# ─── CSV dil tabloları (ör. "key,annotation,en,ja,zh") ─────────────────────────
+def csv_language_cells(script: str, source: str = "en") -> List[Tuple[int, str, str]]:
+    """(satır, sütun adı, değer): ilk satırı başlık olan ve kaynak dil sütunu bulunan CSV tablosunun metinleri."""
+    import csv
+    import io
+
+    text = script.lstrip("\ufeff")
+    first = text.split("\n", 1)[0]
+    if "," not in first or len(text) > 8 << 20:
+        return []
+    try:
+        rows = list(csv.reader(io.StringIO(text)))
+    except csv.Error:
+        return []
+    if len(rows) < 2:
+        return []
+    header = [h.strip() for h in rows[0]]
+    codes = [lang_code(h) for h in header]
+    if source not in codes or sum(1 for c in codes if c) < 2 and "key" not in [h.lower() for h in header]:
+        return []
+    column = codes.index(source)
+    out = []
+    for number, row in enumerate(rows[1:], start=1):
+        if len(row) > column and re.search(r"[^\W\d_]", row[column]):
+            out.append((number, header[column], row[column]))
+    return out
+
+
+def csv_rewrite(script: str, replacements: Dict[Tuple[int, str], Tuple[str, str]]) -> Tuple[str, int]:
+    """CSV tablosunda (satır, sütun) hücrelerini değiştirir; hücre hâlâ özgün metni taşımalıdır. Satır sonu ve BOM korunur."""
+    import csv
+    import io
+
+    bom = "\ufeff" if script.startswith("\ufeff") else ""
+    text = script[len(bom):]
+    newline = "\r\n" if "\r\n" in text else "\n"
+    rows = list(csv.reader(io.StringIO(text)))
+    header = [h.strip() for h in rows[0]]
+    changed = 0
+    for (number, column_name), (original, new) in replacements.items():
+        if column_name not in header or number >= len(rows):
+            continue
+        column = header.index(column_name)
+        if len(rows[number]) > column and rows[number][column] == original:
+            rows[number][column] = new
+            changed += 1
+    out = io.StringIO()
+    csv.writer(out, lineterminator=newline).writerows(rows)
+    result = out.getvalue()
+    if not text.endswith(("\n", "\r")):
+        result = result[:-len(newline)]
+    return bom + result, changed
+
+
+# ─── Genel bileşen metinleri (oyuna özel diyalog / veri bileşenleri) ──────────
+def _strings(node: Any, path: List[Any]):
+    if isinstance(node, str):
+        yield path, node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from _strings(value, path + [key])
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _strings(value, path + [index])
+
+
+def _channel(cls: str, path: List[Any]) -> tuple:
+    """Kanal: bileşen sınıfı + alan yolu (dizi sıraları *): ör. ("DialogueData", "lines/*/text")."""
+    return ("comp", cls, "/".join("*" if isinstance(p, int) else str(p) for p in path))
+
+
 # ─── Çıkarma ve yazma ─────────────────────────────────────────────────────────
 def containers(info: Any) -> List[Path]:
     """Tip bilgisiyle taranacak dosyalar: tek paket (data.unity3d) ya da sahne ve paylaşılan varlık dosyaları."""
@@ -581,8 +652,10 @@ def _item_key(kind: str, file_name: str, path_id: int) -> str:
     return f"{kind}:{file_name}:{path_id}"
 
 
-def scan(info: Any, log: LogFn = print, source: str = "en") -> TypedScan:
-    """Bileşen metinlerini UnityTextItem olarak çıkarır (format_type='typed', key_id = JSON ağaç yolu)."""
+def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Set[Tuple[str, int]]] = None) -> TypedScan:
+    """Bileşen metinlerini UnityTextItem olarak çıkarır (format_type='typed', key_id = JSON ağaç yolu).
+    handled: başka okuyucuların (I2, Utage) işlediği (dosya, nesne) çiftleri; genel taramada atlanır."""
+    import text_discovery as td
     import UnityPy
     from engine_unity import UnityTextItem
 
@@ -591,6 +664,8 @@ def scan(info: Any, log: LogFn = print, source: str = "en") -> TypedScan:
     items: List[Any] = []
     counts: Dict[str, int] = defaultdict(int)
     tmp_glyphs: Set[int] = set()
+    handled = handled or set()
+    candidates: List[Tuple[str, str, int, List[Any], str, tuple]] = []   # genel bileşen metinleri (kanal kararı sonda)
     # Naninovel: sahnedeki UI Text/TMP yazıları prefab yer tutucularıdır ("Lorem ipsum", "Choice text"); oyun
     # açılınca managed text belgelerinden doldurulur. Bu yüzden alınmaz, gerçek metin senaryolardan okunur.
     naninovel = unity_naninovel.is_naninovel(info)
@@ -624,11 +699,32 @@ def scan(info: Any, log: LogFn = print, source: str = "en") -> TypedScan:
                     if cells:
                         counts["xml"] += len(cells)
                         log(f"Çok dilli tablo: {getattr(data, 'm_Name', '')} — {len(cells)} metin")
+                        continue
+                    if (path.name, obj.path_id) in handled or "localization document" in script[:300]:
+                        continue
+                    rows = csv_language_cells(script, source)
+                    if rows and names_table(getattr(data, "m_Name", ""), [r[2] for r in rows]):
+                        continue
+                    for number, column, value in rows:
+                        items.append(UnityTextItem(path.name, _item_key("csv", obj.assets_file.name, obj.path_id),
+                                                   number, column, value, FORMAT))
+                    counts["csv"] += len(rows)
                     continue
                 if kind != "MonoBehaviour":
                     continue
                 cls = script_class(obj)
                 if cls not in PLAYMAKER_CLASSES and cls not in TEXT_CLASSES and cls not in FONT_CLASSES:
+                    if (path.name, obj.path_id) in handled or (naninovel and cls == "Script"):
+                        continue
+                    try:
+                        tree = obj.read_typetree()
+                    except Exception:
+                        continue
+                    found = [(p, v) for p, v in _strings(tree, []) if p and p[0] not in ("m_Name", "m_Script")
+                             and td.sentence_score(v, source) >= td.LABEL]
+                    if found and read_exact(obj) is not None:   # yalnız birebir geri yazılabilen bileşen
+                        candidates += [(path.name, obj.assets_file.name, obj.path_id, p, v, _channel(cls, p))
+                                       for p, v in found]
                     continue
                 exact = read_exact(obj)
                 if exact is None:
@@ -673,9 +769,21 @@ def scan(info: Any, log: LogFn = print, source: str = "en") -> TypedScan:
             log(f"{path.name}: {skipped} bileşen tip bilgisiyle birebir okunamadığı için dokunulmadan bırakıldı")
         del env, objects
         gc.collect()
+    # Genel bileşen kanalları: bütün oyun üzerinden karar (değerlerinin çoğu okunacak metin olan alanlar)
+    known = {i.original for i in items}
+    stats = td.decide_channels(((c[5], c[4]) for c in candidates), source)
+    accepted = {key for key, st in stats.items() if st.accepted}
+    for container, file_name, path_id, tree_path, value, channel in candidates:
+        if value in known and channel not in accepted:
+            continue
+        if (channel in accepted and td.translatable(value, source)) or td.strong_sentence(value, source):
+            items.append(UnityTextItem(container, _item_key("comp", file_name, path_id), len(items),
+                                       json.dumps(tree_path), value, FORMAT))
+            counts["comp"] += 1
     if counts:
         log("Bileşen metinleri: " + ", ".join(f"{label} {counts[key]}" for key, label in
                                               (("fsm", "PlayMaker"), ("ui", "arayüz"), ("xml", "tablo"),
+                                               ("csv", "CSV tablo"), ("comp", "oyun bileşenleri"),
                                                ("naninovel", "Naninovel senaryo"), ("naninovel_ui", "Naninovel arayüz"))
                                               if counts.get(key)))
     return TypedScan(items, tmp_glyphs, dict(counts))
@@ -745,6 +853,21 @@ def write(info: Any, translations: Dict[str, str], items: List[Any], log: LogFn 
                     if new and new != item.original:
                         replacements[(item.line_index, item.key_id)] = (item.original, new)
                 script, changed = unity_naninovel.rewrite_managed_text(script, replacements)
+                if changed:
+                    data.m_Script = script
+                    data.save()
+                    written += changed
+                    expected[key].append(("xml", script))
+                continue
+            if kind == "csv" and obj.type.name == "TextAsset":
+                data = obj.read()
+                script = data.m_Script if isinstance(data.m_Script, str) else bytes(data.m_Script).decode("utf-8")
+                replacements = {}
+                for item in wanted:
+                    new = translations.get(item.original)
+                    if new and new != item.original:
+                        replacements[(item.line_index, item.key_id)] = (item.original, new)
+                script, changed = csv_rewrite(script, replacements)
                 if changed:
                     data.m_Script = script
                     data.save()

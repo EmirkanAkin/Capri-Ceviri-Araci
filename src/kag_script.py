@@ -29,6 +29,13 @@ TEXT_ATTRS = {
     "chara_new": ("jname",), "seladd": ("text",), "button": ("hint",), "link": ("hint",), "notice": ("text",),
     "selopt": ("text",), "exlink": ("text",),
 }
+# Asla metin olmayan parametreler (dosya, hedef, koşul, ifade, konum, renk…): kanal adayı bile olmaz
+NON_TEXT_ATTRS = {"storage", "target", "name", "exp", "cond", "preexp", "graphic", "layer", "page", "time", "method",
+                  "color", "face", "x", "y", "width", "height", "folder", "file", "buf", "sound", "enterse", "leavese",
+                  "clickse", "role", "id", "clickimg", "enterimg", "size", "font", "align", "opacity", "src", "left",
+                  "top", "index", "visible", "wait", "volume", "loop", "fadein", "fadeout", "chara", "pos", "zindex",
+                  "cm", "fix", "auto", "act", "edge", "shadow", "bold", "italic", "effect", "speed", "type", "mode",
+                  "length", "frame", "url", "var", "val", "key", "ref", "map", "dir"}
 SCRIPT_BLOCKS = {"iscript": "endscript", "html": "endhtml"}
 RUBY = re.compile(r"\[ruby\s+text\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\]\s]*)\s*\]", re.IGNORECASE)
 # Çeviride korunacak parçalar: etiketler ([...] ama [[ kaçışı değil)
@@ -48,6 +55,7 @@ class KagText:
     speaker: str = ""
     quoted: str = ""            # parametre ise özgün tırnak (", ' ya da boş)
     attr: str = ""              # parametre adı (parametre birimlerinde)
+    channel: tuple = ()         # kanal adayı: (etiket, parametre) — çevrilip çevrilmeyeceğine select() karar verir
 
 
 @dataclass
@@ -208,7 +216,34 @@ def _attr_units(file: str, n: int, tag: str, attrs, names: Dict[str, str]) -> Li
         if attr in wanted and _attr_value_is_text(value):
             units.append(KagText(file, n, start, end, value, "name" if attr == "jname" else "choice",
                                  quoted=quote, attr=attr))
+        elif attr not in NON_TEXT_ATTRS and quote and _attr_value_is_text(value):
+            # Listede olmayan, tırnaklı parametre (eklenti etiketleri: [mybutton text="…"]): kanal adayı
+            units.append(KagText(file, n, start, end, value, "candidate", quoted=quote, attr=attr,
+                                 channel=(tag, attr)))
     return units
+
+
+def decide(units: Iterable[KagText], lang: Optional[str] = None) -> set:
+    """Kanal adaylarından kabul edilenler (etiket, parametre): bütün senaryo dosyaları üzerinden ortak karar."""
+    import text_discovery as td
+    stats = td.decide_channels(((u.channel, u.original) for u in units if u.context == "candidate"),
+                               lang or td.DEFAULT_LANG, PROTECTED_KAG)
+    return {key for key, st in stats.items() if st.accepted}
+
+
+def select(units: List[KagText], accepted: set, lang: Optional[str] = None) -> List[KagText]:
+    """Çevrilecek birimler: kesin metinler + kabul edilen kanallardaki ya da tek başına açık cümle olan adaylar."""
+    import text_discovery as td
+    lang = lang or td.DEFAULT_LANG
+    out = []
+    for unit in units:
+        if unit.context != "candidate":
+            out.append(unit)
+        elif ((unit.channel in accepted and td.translatable(unit.original, lang, PROTECTED_KAG))
+              or td.strong_sentence(unit.original, lang, PROTECTED_KAG)):
+            unit.context = "choice"
+            out.append(unit)
+    return out
 
 
 def character_ids(texts: Iterable[str]) -> Dict[str, str]:

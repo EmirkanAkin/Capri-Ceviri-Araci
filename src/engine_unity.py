@@ -374,14 +374,16 @@ def extract_texts_unity(info: UnityGameInfo, log: LogFn = print) -> List[UnityTe
     # 3b. Unity Localization dize tabloları (veri dosyaları ya da Addressables paketleri)
     items.extend(extract_localization(info, log))
 
-    # 4. Bileşen metinleri (PlayMaker FSM, UI Text/TMP, çok dilli XML): tek paket data.unity3d ya da başka metin yoksa.
-    #    Oyunun kendi DLL'lerinden üretilen tip bilgisiyle okunur (bkz. unity_typed)
+    # 4. Bileşen metinleri (PlayMaker FSM, UI Text/TMP, çok dilli XML / CSV, Naninovel, oyuna özel bileşenlerin metin
+    #    alanları): oyunun kendi DLL'lerinden üretilen tip bilgisiyle okunur (bkz. unity_typed)
     import unity_typed
     info.typed_reader_missing = False
     if unity_typed.wants_reader(info, len(items)):
         if unity_typed.generator_available():
             loaded.clear()   # büyük ortamlar bellekte kalmasın
-            typed = unity_typed.scan(info, log)
+            handled = {(i.source_file, int(i.asset_name.split(":", 1)[1])) for i in items
+                       if i.asset_name.startswith(("i2:", "utage:")) and i.asset_name.split(":", 1)[1].isdigit()}
+            typed = unity_typed.scan(info, log, handled=handled)
             items.extend(typed.items)
             info.typed_counts = typed.counts
             if typed.tmp_glyphs:   # tip bilgisiyle bulunan: dinamik atlas + yedek font zinciri dahil (daha doğru)

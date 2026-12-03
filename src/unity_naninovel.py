@@ -16,6 +16,8 @@ text": "Anahtar: Değer" satırlı TextAsset'ler) aynı kuralla seçilir.
 Güvenlik: bir senaryo nesnesi okunup yeniden yazıldığında bayt bayt aynı çıkmıyorsa ona hiç dokunulmaz; çevrilen
 yalnızca diyalog (PrintText.Text), seçenek (AddChoice.ChoiceSummary) ve tip bilgisinde LocalizableTextParameter
 olan alanlardır. Karakter kimliği, etiketler, atlama hedefleri ve ifadeler değişmez.
+Yeni sürümler (1.20+) komutlarda metin yerine kimlik ("|#1|") tutar; metnin kendisi senaryonun metin haritasındadır
+(textMap.idToText: kimlikler ve değerler). Bu sürümlerde haritadaki değerler çevrilir, kimlikler aynen kalır.
 """
 from __future__ import annotations
 
@@ -125,9 +127,16 @@ class Registry:
                 return str(ref["data"].get("commentText", ""))
         return ""
 
-    def text_fields(self) -> List[Tuple[int, List[str], str]]:
-        """(kayıt sırası, alan yolu, metin): diyalog, seçenek ve LocalizableTextParameter alanları."""
-        out = []
+    def text_fields(self) -> List[Tuple[int, List[Any], str]]:
+        """(kayıt sırası, alan yolu, metin): diyalog, seçenek ve LocalizableTextParameter alanları; yeni sürümlerde
+        senaryonun metin haritası (kayıt sırası -1: başlık alanları)."""
+        out: List[Tuple[int, List[Any], str]] = []
+        text_map = (self.head.get("textMap") or {}).get("idToText") if isinstance(self.head.get("textMap"), dict) else None
+        values = text_map.get("values") if isinstance(text_map, dict) else None
+        if isinstance(values, list):
+            for number, value in enumerate(values):
+                if isinstance(value, str) and value.strip():
+                    out.append((-1, ["textMap", "idToText", "values", number], value))
         for index, ref in enumerate(self.refs):
             data, kind = ref["data"], ref["type"]
             if not isinstance(data, dict) or kind.get("ns", "").split(".")[0] != "Naninovel":
@@ -267,6 +276,29 @@ def scan(env: Any, container: str, log: LogFn = print) -> Tuple[List[Any], Dict[
 
 
 # ─── Yazma ────────────────────────────────────────────────────────────────────
+def _root(registry: "Registry", index: int) -> Any:
+    """Alan yolunun başladığı yer: -1 başlık alanları (metin haritası), diğerleri kayıtların verisi."""
+    if index == -1:
+        return registry.head
+    return registry.refs[index]["data"] if 0 <= index < len(registry.refs) else None
+
+
+def _get(node: Any, path: List[Any]) -> Any:
+    for step in path:
+        if isinstance(node, dict) and step in node:
+            node = node[step]
+        elif isinstance(node, list) and isinstance(step, int) and 0 <= step < len(node):
+            node = node[step]
+        else:
+            return None
+    return node
+
+
+def _set(node: Any, path: List[Any], value: str) -> None:
+    parent = _get(node, path[:-1])
+    parent[path[-1]] = value
+
+
 def apply_script(obj: Any, generator: Any, items: List[Any], translations: Dict[str, str]) -> List[Tuple[Any, str]]:
     """Bir senaryo nesnesine çevirileri yazar; doğrulama için (yol, yeni değer) listesi döndürür."""
     registry = Registry(obj, generator)
@@ -275,16 +307,13 @@ def apply_script(obj: Any, generator: Any, items: List[Any], translations: Dict[
     done = []
     for item in items:
         path = json.loads(item.key_id)
-        if item.line_index >= len(registry.refs):
-            continue
-        data = registry.refs[item.line_index]["data"]
-        param = data.get(path[0]) if isinstance(data, dict) else None
-        if not isinstance(param, dict) or param.get(path[1]) != item.original:
+        root = _root(registry, item.line_index)
+        if root is None or _get(root, path) != item.original:
             continue
         new = translations.get(item.original)
         if not new or new == item.original:
             continue
-        param[path[1]] = new
+        _set(root, path, new)
         done.append(((item.line_index, path), new))
     if done:
         obj.set_raw_data(registry.write())
@@ -296,7 +325,7 @@ def verify_script(obj: Any, generator: Any, checks: List[Tuple[Any, str]]) -> bo
     if not registry.exact():
         return False
     for (index, path), value in checks:
-        data = registry.refs[index]["data"]
-        if data.get(path[0], {}).get(path[1]) != value:
+        root = _root(registry, index)
+        if root is None or _get(root, path) != value:
             return False
     return True

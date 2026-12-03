@@ -293,7 +293,7 @@ def test_app_downloads_reader_and_rescans(tmp_path, monkeypatch):
     monkeypatch.setattr(U, "generator_available", lambda: state["installed"])
     monkeypatch.setattr(U, "install_reader", lambda log=print, **k: state.update(installed=True))
     item = engine_unity.UnityTextItem("data.unity3d", "fsm:level0:1", 0, "[]", "Buy", "typed")
-    monkeypatch.setattr(U, "scan", lambda info, log=print, source="en":
+    monkeypatch.setattr(U, "scan", lambda info, log=print, source="en", handled=None:
                         U.TypedScan([item], set(), {"fsm": 1}))
     monkeypatch.setattr(bridge, "_ask", lambda *a, **k: True)
     game = {"root": str(root), "type": "unity", "info": None, "texts": None}
@@ -393,3 +393,25 @@ def test_unity_glyph_advice_ignores_letters_not_in_our_translation(tmp_path, mon
     bridge._check_unity_glyphs(bridge._game, analysis, bridge._library.get(tmp_path))
     assert bridge._library.get(tmp_path)["runtime_missing"] == "ğ"
     assert "ğ" in analysis["advice"][0]["text"] and "ج" not in analysis["advice"][0]["text"]
+
+
+def test_csv_language_table_cells_and_rewrite():
+    table = "﻿Key,English,Japanese\r\nintro,\"Hello, traveler.\",こんにちは\r\ncount,42,42\r\nbye,Goodbye!,さようなら\r\n"
+    cells = U.csv_language_cells(table, "en")
+    assert [(c[0], c[2]) for c in cells] == [(1, "Hello, traveler."), (3, "Goodbye!")]
+    out, changed = U.csv_rewrite(table, {(1, "English"): ("Hello, traveler.", "Merhaba, yolcu."),
+                                         (3, "English"): ("Something else", "X")})
+    assert changed == 1, "hücre değişmişse dokunulmaz"
+    assert out == table.replace('"Hello, traveler."', '"Merhaba, yolcu."'), "başka hiçbir bayt değişmez"
+    assert U.csv_language_cells("just,some\nplain,numbers\n", "en") == [], "dil sütunu yoksa tablo sayılmaz"
+
+
+def test_component_channels_group_array_fields():
+    tree = {"m_Name": "Npc", "lines": [{"text": "Hi there.", "id": "a"}, {"text": "Bye now.", "id": "b"}]}
+    pairs = list(U._strings(tree, []))
+    assert (["lines", 1, "text"], "Bye now.") in pairs
+    assert U._channel("DialogueData", ["lines", 1, "text"]) == ("comp", "DialogueData", "lines/*/text")
+    import text_discovery as td
+    stats = td.decide_channels((U._channel("DialogueData", p), v) for p, v in pairs if p != ["m_Name"])
+    assert stats[("comp", "DialogueData", "lines/*/text")].accepted
+    assert not stats[("comp", "DialogueData", "lines/*/id")].accepted

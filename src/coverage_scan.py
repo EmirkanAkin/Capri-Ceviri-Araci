@@ -34,7 +34,8 @@ BINARY_EXT = {".assets", ".pck", ".asar", ".locres", ".dat", ".mps", ".rvdata2",
 LINE_EXT = {".ks", ".txt", ".csv", ".tsv", ".po"}
 CODE_EXT = {".js", ".gd", ".lua", ".rpy", ".tjs", ".tscn", ".tres"}
 # Motorun / tarayıcının dosyaları ve belgeler (oyun metni değil)
-SKIP_FILES = re.compile(r"^(icudtl\.dat|natives_blob\.bin|snapshot_blob\.bin|v8_context_snapshot\.bin|resources\.pak)$"
+SKIP_FILES = re.compile(r"^(icudtl\.dat|natives_blob\.bin|snapshot_blob\.bin|v8_context_snapshot\.bin|resources\.pak"
+                        r"|(?:rmmz|rpg)_\w+\.js|main\.js)$"
                         r"|read ?me|patch ?notes?|change ?log|licen[cs]e|credits|eula|notice|manual", re.I)
 MAX_TEXT = 64 << 20            # tek metin dosyası
 MAX_BINARY = 768 << 20         # tek ikili dosya
@@ -42,6 +43,7 @@ MAX_TOTAL = 3 << 30            # bütün tarama
 _QUOTED = re.compile(r'"((?:[^"\\\n]|\\.){2,})"|\'((?:[^\'\\\n]|\\.){2,})\'')
 _DQUOTED = re.compile(r'"((?:[^"\\\n]|\\.){2,})"')     # tek satır: çok satırlı eşleşme yorumları yutmasın
 _ESC = {"n": "\n", "t": "\t", "r": "\r"}
+_TRAILING = re.compile(r"([.!?…)\"'])\s?[^\s.!?…]$")
 _ASCII = re.compile(rb"[\x20-\x7e\t]{12,}")
 _UTF16 = re.compile(rb"(?:[\x20-\x7e]\x00){12,}")
 _UTF8_CJK = re.compile(rb"(?:[\xe3-\xe9][\x80-\xbf]{2}|[\x20-\x7e]){6,}")
@@ -58,7 +60,7 @@ def units(text: str) -> Set[str]:
     """Bir dizginin karşılaştırma birimleri: bütün hâli ve satırları (normalleştirilmiş); boşluksuz hâlleri de
     (Japonca / Çincede boşluk anlamsızdır; yakut etiketleri metni bölebilir)."""
     out = {_norm(text)}
-    for line in re.split(r"\r?\n|\\n", text):
+    for line in re.split(r"\r?\n|\\n|\|", text):     # satırlar; "|" ile bölünmüş parçalar (Naninovel belgeleri)
         out.add(_norm(line))
     out |= {u.replace(" ", "") for u in out}
     out.discard("")
@@ -128,7 +130,8 @@ def _binary_strings(path: Path, lang: str) -> Iterator[str]:
                     yield m.group(0).decode("utf-8", errors="ignore")
             else:
                 for m in _ASCII.finditer(view):
-                    yield m.group(0).decode("ascii")
+                    # Ardışık alanlarda bir sonraki alanın uzunluk baytı cümleye yapışır: "… to me. +" → "… to me."
+                    yield _TRAILING.sub(r"\1", m.group(0).decode("ascii"))
                 for m in _UTF16.finditer(view):
                     yield m.group(0).decode("utf-16-le")
 
@@ -170,10 +173,15 @@ def gaps(root: Path, extracted: Iterable[str], lang: Optional[str] = None,
     known: Set[str] = set()
     for text in extracted:
         known |= units(text)
+    # İkili dosyadan gelen parça, çeviriye alınan bir metnin parçası olabilir (’ gibi işaretlerde bölünür)
+    joined = "\n".join(sorted(known))
     missed: List[Tuple[str, str]] = []
     for where, value in iter_strings(root, lang, skip):
         if len(value) > 2000:
             continue
-        if not (units(value) & known) and td.sentence_score(value, lang, protect) >= td.TEXT:
+        found = units(value)
+        if found & known or any(len(u) >= 6 and u in joined for u in found):
+            continue
+        if td.sentence_score(value, lang, protect) >= td.TEXT:
             missed.append((where, value.strip()))
     return td.coverage(missed, lang, protect)

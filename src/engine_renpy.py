@@ -634,6 +634,11 @@ def generate_templates(info: GameInfo, log: LogFn = print):
             log(result.stderr.strip())
         if result.returncode:
             raise RuntimeError(f"Ren'Py translate komutu başarısız: {result.returncode}")
+        if info.tl_dir.exists():
+            added = add_marked_strings(info.tl_dir, info.language,
+                                       (p for p in info.game_dir.rglob("*.rpyc") if "tl" not in p.relative_to(info.game_dir).parts[:1]))
+            if added:
+                log(f"Ekranlardaki işaretsiz metinlerden {added} tanesi eklendi")
     finally:
         for original, hidden_path in reversed(hidden):
             if hidden_path.exists():
@@ -742,7 +747,7 @@ def generate_compiled_templates(info: GameInfo, log: LogFn = print):
         log(f"Derlenmiş oyun şablonu: {len(files)} dosya")
         added = add_marked_strings(tl_dir, info.language, source_dir.rglob("*.rpyc"))
         if added:
-            log(f"Ekranlardaki _() metinlerinden {added} tanesi şablonda yoktu; eklendi")
+            log(f"Ekranlardaki metinlerden {added} tanesi şablonda yoktu; eklendi")
 
     # The RPYC extractor handles game dialogue and strings. Ren'Py itself can
     # still generate engine/common strings without source RPY files.
@@ -777,8 +782,13 @@ _OLD = re.compile(r'^\s*old\s+"((?:[^"\\]|\\.)*)"', re.M)
 MARKED_FILE = "capri_screen_strings.rpy"
 
 
-def rpyc_marked_strings(data: bytes) -> list[str]:
-    """Bir .rpyc içindeki _("…") metinleri (kaynaktaki yazılışıyla). RPC2: yuva tablosu, 1. yuva zlib'li AST."""
+# Pickle içindeki dizge: BINUNICODE (X + 4 bayt uzunluk) ya da SHORT_BINUNICODE (\x8c + 1 bayt); tırnakla başlayanlar
+_PICKLED_QUOTED = re.compile(rb'(?:X(.{4})|\x8c(.))(?=["\'])', re.S)
+_INNER_LITERAL = re.compile(r'(?<![\w.])(?:"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\')')
+
+
+def _rpyc_body(data: bytes) -> bytes:
+    """RPC2: yuva tablosu, 1. yuva zlib'li AST; eski biçim: doğrudan zlib."""
     body = b""
     try:
         if data.startswith(b"RENPY RPC2"):
@@ -794,7 +804,66 @@ def rpyc_marked_strings(data: bytes) -> list[str]:
         else:
             body = zlib.decompress(data)
     except (zlib.error, struct.error):
-        return []
+        return b""
+    return body
+
+
+def _py_string(literal: str) -> str | None:
+    try:
+        value = ast.literal_eval(literal)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _renpy_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def rpyc_screen_strings(data: bytes, lang: str | None = None) -> list[str]:
+    """_() ile işaretlenmemiş ama ekranda gösterilen metinler (strings dosyasındaki yazılışıyla).
+
+    Ren'Py, ekrandaki her Text'i gösterirken çeviri tablosundan geçirir; bu yüzden tabloya eklenen fazladan bir giriş
+    oyunun mantığını değiştirmez, yalnızca o metin ekranda görünürse çevirir. İki kanal:
+      - bütünü tek bir dizge olan ifade (text "…", textbutton "…", label "…", tooltip "…"): etiket eşiği,
+        büyük harfle başlayan kısa etiketler ya da cümleler
+      - kodun içindeki dizge (renpy.notify("…"), Character(…, what="…")): yalnızca cümle eşiği"""
+    import text_discovery as td
+    lang = lang or td.DEFAULT_LANG
+    body = _rpyc_body(data)
+    out: list[str] = []
+
+    def take(value: str | None, threshold: float) -> None:
+        if not value or not re.search(r"[^\W\d_]", value):
+            return
+        score = td.sentence_score(value, lang)
+        label = score >= td.LABEL and value[:1].isupper() and len(value.split()) <= 4 and "_" not in value
+        if score >= threshold or (threshold < td.TEXT and label):
+            escaped = _renpy_escape(value)
+            if escaped not in out:
+                out.append(escaped)
+
+    for m in _PICKLED_QUOTED.finditer(body):
+        size = struct.unpack("<I", m.group(1))[0] if m.group(1) is not None else m.group(2)[0]
+        raw = body[m.end():m.end() + size]
+        if len(raw) != size or not 2 <= size <= 4000:
+            continue
+        try:
+            source = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if source[0] == source[-1]:
+            take(_py_string(source), td.LABEL)
+    text = body.decode("utf-8", errors="ignore")
+    for lit in _INNER_LITERAL.finditer(text):
+        if not text[max(0, lit.start() - 2):lit.start()].endswith("_("):   # işaretliler: rpyc_marked_strings
+            take(_py_string(lit.group(0)), td.TEXT)
+    return out
+
+
+def rpyc_marked_strings(data: bytes) -> list[str]:
+    """Bir .rpyc içindeki _("…") metinleri (kaynaktaki yazılışıyla)."""
+    body = _rpyc_body(data)
     out = []
     for raw in _MARKED.findall(body):
         text = raw.decode("utf-8", errors="ignore")
@@ -804,8 +873,9 @@ def rpyc_marked_strings(data: bytes) -> list[str]:
 
 
 def add_marked_strings(tl_dir: Path, language: str, rpyc_files) -> int:
-    """rpycdec şablonunun atladığı _() metinlerini (ör. yardım ekranları, label _(…)) ayrı bir strings dosyasına
-    ekler. Şablonda zaten olanlar yazılmaz: Ren'Py aynı metnin ikinci çevirisini hata sayar."""
+    """Şablonun atladığı ekran metinlerini — _() ile işaretli olanlar (yardım ekranları, label _(…)) ve işaretsiz
+    gösterilenler (rpyc_screen_strings) — ayrı bir strings dosyasına ekler. Şablonda zaten olanlar yazılmaz: Ren'Py
+    aynı metnin ikinci çevirisini hata sayar."""
     existing = set()
     for path in Path(tl_dir).rglob("*.rpy"):
         if path.name != MARKED_FILE:
@@ -813,16 +883,17 @@ def add_marked_strings(tl_dir: Path, language: str, rpyc_files) -> int:
     missing: list[str] = []
     for rpyc in rpyc_files:
         try:
-            found = rpyc_marked_strings(Path(rpyc).read_bytes())
+            data = Path(rpyc).read_bytes()
         except OSError:
             continue
+        found = rpyc_marked_strings(data) + rpyc_screen_strings(data)
         missing += [text for text in found if text not in existing and text not in missing]
     target = Path(tl_dir) / MARKED_FILE
     if not missing:
         target.unlink(missing_ok=True)
         return 0
     body = "".join(f'    old "{text}"\n    new ""\n\n' for text in missing)
-    target.write_text(f"# Capri: derlenmiş ekranlardaki _() metinleri\n\ntranslate {language} strings:\n\n{body}",
+    target.write_text(f"# Capri: derlenmiş ekranlardaki metinler\n\ntranslate {language} strings:\n\n{body}",
                       encoding="utf-8")
     return len(missing)
 

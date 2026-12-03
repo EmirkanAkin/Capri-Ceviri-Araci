@@ -180,3 +180,16 @@ def test_doc_header_and_detection(tmp_path):
     assert not N.is_naninovel(info)
     (data / "Managed" / N.RUNTIME_DLL).write_bytes(b"MZ")
     assert N.is_naninovel(info)
+
+
+def test_text_map_of_newer_versions_is_read_and_written():
+    """Naninovel 1.20+: senaryo metinleri başlıktaki textMap/idToText/values listesinde durur."""
+    registry = N.Registry.__new__(N.Registry)
+    registry.head = {"textMap": {"idToText": {"keys": ["a1", "b2"], "values": ["Hello, {MCName}!", " "]}}}
+    registry.refs = []
+    assert registry.text_fields() == [(-1, ["textMap", "idToText", "values", 0], "Hello, {MCName}!")]
+    root = N._root(registry, -1)
+    N._set(root, ["textMap", "idToText", "values", 0], "Merhaba, {MCName}!")
+    assert N._get(root, ["textMap", "idToText", "values", 0]) == "Merhaba, {MCName}!"
+    assert registry.head["textMap"]["idToText"]["keys"] == ["a1", "b2"], "kimlikler değişmez"
+    assert N._get(root, ["textMap", "missing", 0]) is None

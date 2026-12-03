@@ -35,14 +35,27 @@ _TR = set("""ve bir bu da de ne için ile mi mı mu mü çok daha ama gibi ben s
 burada orada artık hemen sadece belki
 degil cok sey nasil simdi guzel gercekten tesekkur sag ol haydi valla basim yasasin iyi misin""".split())
 _TR_LETTERS = re.compile(r"[ğışĞİŞçöüÇÖÜ]")
+# Diğer Avrupa dillerinin sık kelimeleri: İngilizce kaynakta bunlarla dolu satır başka dildedir (çok dilli oyunlar)
+_OTHER = set("""que de la el los las una por para con del pero muy esto eso voy vas estoy eres tienes también aquí
+não você está isso uma muito obrigado então aqui vou não sim agora porque mas meu minha
+le les des une est pas vous nous avec mais pour dans sur très c'est je tu il elle oui
+und der die das ist nicht ich du sie wir mit auf für sehr aber auch noch
+che non sono per una della questo quello anche molto
+сто это как что не да нет
+y o e um ao dos das nos lo al ya si sí más eu ele ela seu sua esse essa ahora nada todo bem bien""".split())
+_SHARED = {"a", "me", "no", "so", "as", "do", "in", "on", "to", "i", "is", "come", "come", "son", "pas", "die", "can"}
+_OTHER_LETTERS = re.compile(r"[ñãõáéíóúâêôàèìòùäëïüßœæåøçÿ¿¡]", re.I)
 _CJK = re.compile(r"[\u3040-\u30fa\u30fc-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff66-\uff9f]")   # ・ (U+30FB) noktalama, sayılmaz
 _PATH = re.compile(r"^[\w ./\\()\-\[\]~]+\.(png|jpe?g|bmp|gif|webp|ogg|wav|mp3|m4a|mid|midi|mps|dat|txt|csv|json|js|ttf|otf"
                    r"|woff2?|ico|webm|mp4|avi|wolf|rpgmvp|png_|ogg_)$", re.I)
 _URL = re.compile(r"https?://|www\.\w", re.I)
-_CODE = re.compile(r"=>|\bfunction\b|\$game|\$data|\bthis\.|[;{}]|\b\w+\(\s*\)|==|!=|&&|\|\||\bnew\s+[A-Z]"
+_CODE = re.compile(r"=>|\bfunction\b|\$game|\$data|\bthis\.[A-Za-z_$]|[;{}]|\b\w+\(\s*\)|==|!=|&&|\|\||\bnew\s+[A-Z]"
                    r"|^\s*(?:local|elseif|end|var|let|const|import|def|class)\b|^\s*(?:if|for|while)\b.*\b(?:then|do)\s*$")
 _IDENT = re.compile(r"^[A-Za-z_$][\w$]*$")
 _IDENT_SHAPE = re.compile(r"_|[a-z][A-Z]|^[A-Z0-9_]+$|\d")     # snake_case, camelCase, SABİT, rakamlı
+# Motor kendi etiket desenini vermezse: yaygın yer tutucular ve biçim etiketleri ({MCName}, {0}, <b>, \c[1], %s)
+GENERIC_TAGS = re.compile(r"\{[A-Za-z_][\w.]*\}|\{\d+\}|</?[A-Za-z][\w-]*(?:=[^<>\n]{0,40})?>|\\[A-Za-z]+\[[^\]\n]*\]"
+                          r"|%[sd]|\$\{[^}\n]*\}")
 _WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
 CJK_LANGS = {"ja", "zh", "zh-CN", "zh-TW", "ko"}
 DEFAULT_LANG = "en"      # oyunların kaynak dili (uygulama ayardan günceller; "auto" ise İngilizce varsayılır)
@@ -55,7 +68,7 @@ def set_source_language(code: str) -> None:
 
 def sentence_score(text: str, lang: str = "en", protect: Optional[Pattern[str]] = None) -> float:
     """Dizginin kaynak dilde okunacak metin olma olasılığı (0..1). 0,7 üstü cümle, 0,3 üstü etiket ("Attack")."""
-    t = protect.sub(" ", text) if protect is not None else text
+    t = (protect if protect is not None else GENERIC_TAGS).sub(" ", text)
     t = t.strip().strip("\"'“”「」『』")
     if not t or len(t) > 8000 or _PATH.match(t) or _URL.search(t):
         return 0.0
@@ -87,6 +100,12 @@ def sentence_score(text: str, lang: str = "en", protect: Optional[Pattern[str]] 
         turkish = sum(1 for w in lowered if w in _TR or _TR_LETTERS.search(w))
         if turkish >= max(1, hits):
             return 0.25                                    # zaten Türkçe (çevrilmiş) satır
+        foreign = sum(1 for w in lowered if (w in _OTHER and w not in _EN) or _OTHER_LETTERS.search(w))
+        if foreign:
+            # Başka dile özgü kelime varsa, iki dilde de olan kelimeler (a, me, no) İngilizce kanıtı sayılmaz
+            hits = sum(1 for w in lowered if w in _EN and w not in _SHARED)
+            if foreign >= max(1, hits) and foreign >= 0.25 * len(words):
+                return 0.2                                 # başka bir dil (çok dilli oyunun diğer dil satırı)
         score += 0.4 * min(1.0, 3 * hits / len(words))
     else:
         score += 0.25
@@ -102,7 +121,7 @@ def sentence_score(text: str, lang: str = "en", protect: Optional[Pattern[str]] 
 
 def strong_sentence(text: str, lang: str = "en", protect: Optional[Pattern[str]] = None) -> bool:
     """Kanalı reddedilse de tek başına çevrilebilecek kadar açık bir cümle (en az dört kelime)."""
-    clean = protect.sub(" ", text) if protect is not None else text
+    clean = (protect if protect is not None else GENERIC_TAGS).sub(" ", text)
     return len(_WORD.findall(clean)) >= 4 and sentence_score(text, lang, protect) >= 0.9
 
 

@@ -161,6 +161,10 @@ def _command(r: _R, v35: bool) -> None:
                 channel = ("call", args[0] if args else -1, i)
             elif code == COMPARE:
                 channel = ("cmp", code, i)
+            elif code in (122, 250) and args:
+                # Dize değişkeni / veritabanı yazma: kanal hedefe göre ayrılır. Mesaj sistemleri diyaloğu hep aynı
+                # değişkene yazar; aynı komutun dosya adı ve kod taşıyan diğer kullanımlarıyla karışmaz.
+                channel = ("cmd", code, i, args[0])
             elif code not in NOT_TEXT:
                 channel = ("cmd", code, i)
         r.string(ctx, channel=channel)

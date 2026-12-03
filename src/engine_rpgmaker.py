@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from fileio import atomic_write
+import rgss_scripts
 from rpgm_scripts import replace_literals, script_literals, script_param
 
 # engine_common modülünden gerekli içe aktarımlar
@@ -535,6 +536,12 @@ def _rgss_event_list_slots(commands: Any, engine_type: str, label: str):
         params = cmd.get("@parameters")
         if not isinstance(params, RArray):
             continue
+        if code in (355, 655) or (code == 122 and engine_type == "vxace" and len(params.items) > 4
+                                  and params.items[3] == 4):
+            value = params.items[0 if code != 122 else 4]
+            if isinstance(value, RString):          # Ruby betik satırı: dizgeleri rgss_scripts ayıklar
+                yield value, f"{label}[{i}].script", "script"
+            continue
         index = 0 if (engine_type == "xp" and code == 101) else RGSS_EVENT_CODES.get(code)
         if index is None or index >= len(params.items):
             continue
@@ -613,8 +620,25 @@ def extract_texts_vxace(data_dir: Path, log: LogFn = print, engine_type: str = "
             continue
         for node, label, context in _rgss_slots(obj, path.stem, engine_type):
             text = node.text
-            if text.strip() and re.search(r"[^\W\d_]", text):
+            if context == "script":
+                extracted += [ExtractedText(file_path=path, json_path=f"{label}@{lit.start}", original=lit.text,
+                                            context="dialogue") for lit in rgss_scripts.line_texts(text)]
+            elif text.strip() and re.search(r"[^\W\d_]", text):
                 extracted.append(ExtractedText(file_path=path, json_path=label, original=text, context=context))
+    scripts = rgss_scripts.scripts_path(data_dir, RGSS_EXT.get(engine_type, ".rvdata2"))
+    try:
+        _obj, picked = rgss_scripts.read_scripts(scripts)
+    except Exception as exc:
+        log(f"Okunamadı: {scripts.name} ({exc})")
+        picked = {}
+    in_scripts = 0
+    for i, (title, _node, _source, lits) in picked.items():
+        for lit in lits:
+            extracted.append(ExtractedText(file_path=scripts, json_path=f"[{i}] {title}@{lit.start}",
+                                           original=lit.text, context="system"))
+            in_scripts += 1
+    if in_scripts:
+        log(f"{scripts.name}: betiklerde {in_scripts} metin bulundu")
     log(f"{len(files)} veri dosyasından {len(extracted)} metin çıkarıldı.")
     return extracted
 
@@ -793,7 +817,13 @@ def write_translations_vxace(
             log(f"Okunamadı: {path.name} ({exc})")
             continue
         changed = 0
-        for node, _label, _context in _rgss_slots(obj, path.stem, engine_type):
+        for node, _label, context in _rgss_slots(obj, path.stem, engine_type):
+            if context == "script":
+                new, count = rgss_scripts.replace(node.text, rgss_scripts.line_texts(node.text), translations)
+                if count:
+                    node.text = new
+                    changed += count
+                continue
             new = translations.get(node.text)
             if new and new != node.text:
                 node.text = new
@@ -802,6 +832,11 @@ def write_translations_vxace(
             atomic_write(path, rgss_marshal.dumps(obj))
             changed_total += changed
             log(f"Güncellendi: {path.name} ({changed} metin)")
+    scripts = rgss_scripts.scripts_path(data_dir, RGSS_EXT.get(engine_type, ".rvdata2"))
+    try:
+        changed_total += rgss_scripts.write_scripts(scripts, translations, log)
+    except Exception as exc:
+        log(f"Yazılamadı: {scripts.name} ({exc})")
     return changed_total
 
 

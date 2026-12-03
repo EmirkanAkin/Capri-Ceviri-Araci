@@ -259,7 +259,7 @@ def extract_texts_unreal(
                 for entry in ns:
                     text_val = entry.translation or ""
                     # Anlamlı metin kontrolü
-                    if text_val and re.search(r"[A-Za-z]", text_val):
+                    if text_val and re.search(r"[^\W\d_]", text_val):
                         items.append(
                             UnrealTextItem(
                                 locres_path=locres_path,

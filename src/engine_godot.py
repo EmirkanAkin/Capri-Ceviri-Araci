@@ -7,7 +7,9 @@ Dışa aktarılmış bir Godot oyununda metinler iki yerde olur:
    yalnızca özet olarak saklanır) ya da düz Translation / .po. Kaynak dilin (çoğunlukla İngilizce) tablosundaki
    metinler çevrilir.
 2. **Sahnelerdeki arayüz yazıları** (Label, Button, … "text"): Godot bunları gösterirken çeviri sunucusundan geçirir
-   (otomatik çeviri), bu yüzden kaynak dile eklenen bir çeviri tablosuyla değiştirilebilirler.
+   (otomatik çeviri), bu yüzden kaynak dile eklenen bir çeviri tablosuyla değiştirilebilirler. Bilinen özelliklerin
+   (TEXT_PROPS) dışındaki dize özellikleri (oyunun kendi betikli düğümleri: `dialogue = "…"`) özellik adı kanalıyla
+   değerlendirilir: bir özellik bütün sahnelerde çoğunlukla cümle taşıyorsa onun değerleri de tabloya eklenir.
 3. **Betiklere gömülü metinler** (GDScript: .gd, .gdc): `label.text = "Kapı kilitli."` gibi arayüze atanan dizeler de
    aynı otomatik çeviriden geçer. Betikler değiştirilmez; doğal dil gibi görünen dizeler (godot_script) tabloya eklenir.
    Birleştirilerek üretilen ("Puan: " + str(x)) ya da doğrudan çizilen metinler bu yolla çevrilemez.
@@ -32,6 +34,7 @@ from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import godot_formats as gf
 import godot_script as gscript
+import text_discovery as td
 from engine_common import FontChecker
 
 LogFn = Callable[[str], None]
@@ -262,20 +265,31 @@ def _extract(info: GodotGameInfo, log: LogFn) -> List[GodotUnit]:
             units += [GodotUnit("msg", path, k, v) for k, v in messages.items() if _has_letters(v)]
             keys_known.append(lambda key, m=messages: key in m)
     seen = set()
+    found: List[Tuple[str, str, str]] = []
     for path in sorted(info.pck.entries):
         if not path.lower().endswith((".scn", ".tscn")):   # ikili (.scn) ya da metin (.tscn) sahne
             continue
         try:
             data = info.pck.read(path)
-            texts = scene_texts(data) if data[:4] == b"RSRC" else text_scene_texts(data.decode("utf-8", "replace"))
+            pairs = scene_props(data) if data[:4] == b"RSRC" else text_scene_props(data.decode("utf-8", "replace"))
         except (gf.GodotFormatError, OSError, struct_error) as exc:
             log(f"Sahne okunamadı (atlandı): {path}: {exc}")
             continue
-        for text in texts:
-            if text in seen or _KEY_LIKE.match(text) or any(known(text) for known in keys_known):
+        found += [(path, prop, value) for prop, value in pairs]
+    accepted = _accepted_props(found)
+    extra = 0
+    for path, prop, text in found:
+        if prop not in TEXT_PROPS:
+            if not ((prop in accepted and td.translatable(text, td.DEFAULT_LANG, PROTECTED_GODOT))
+                    or td.strong_sentence(text, td.DEFAULT_LANG, PROTECTED_GODOT)):
                 continue
-            seen.add(text)
-            units.append(GodotUnit("ui", path, text, text, "ui"))
+        if text in seen or _KEY_LIKE.match(text) or any(known(text) for known in keys_known):
+            continue
+        seen.add(text)
+        extra += prop not in TEXT_PROPS
+        units.append(GodotUnit("ui", path, text, text, "ui"))
+    if extra:
+        log(f"Godot sahneleri: oyuna özel özelliklerde {extra} metin bulundu")
     scripts = 0
     for path in sorted(info.pck.entries):
         if not path.lower().endswith((".gd", ".gdc")) or path.startswith(("addons/", ".godot/")):
@@ -298,8 +312,34 @@ def _extract(info: GodotGameInfo, log: LogFn) -> List[GodotUnit]:
     return units
 
 
+def _accepted_props(found: List[Tuple[str, str, str]]) -> set:
+    """Bilinen listenin dışındaki özellik adlarından, bütün sahnelerde çoğunlukla cümle taşıyanlar."""
+    stats = td.decide_channels(((prop, value) for _p, prop, value in found if prop not in TEXT_PROPS),
+                               td.DEFAULT_LANG, PROTECTED_GODOT)
+    return {prop for prop, st in stats.items() if st.accepted}
+
+
+def _picked(pairs: List[Tuple[str, str]]) -> List[str]:
+    out: List[str] = []
+    for prop, value in pairs:
+        if prop in TEXT_PROPS and value not in out:
+            out.append(value)
+    return out
+
+
 def scene_texts(data: bytes) -> List[str]:
-    """Paketlenmiş sahnedeki (PackedScene) düğümlerin arayüz yazıları."""
+    """Paketlenmiş sahnedeki (PackedScene) düğümlerin bilinen arayüz yazıları (TEXT_PROPS)."""
+    return _picked(scene_props(data))
+
+
+def text_scene_texts(text: str) -> List[str]:
+    """Metin sahnedeki (.tscn) düğümlerin bilinen arayüz yazıları (TEXT_PROPS)."""
+    return _picked(text_scene_props(text))
+
+
+def scene_props(data: bytes) -> List[Tuple[str, str]]:
+    """Paketlenmiş sahnedeki (PackedScene) düğümlerin harf içeren bütün dize özellikleri: (özellik, değer).
+    Dize dizilerinin (PackedStringArray, Array) öğeleri de aynı özellik adıyla döner."""
     res = gf.read_resource(data)
     if res.type != "PackedScene":
         return []
@@ -317,10 +357,11 @@ def scene_texts(data: bytes) -> List[str]:
         for _p in range(props):
             name_idx, value_idx = nodes[j] & 0xFFFFFF, nodes[j + 1]
             j += 2
-            if 0 <= name_idx < len(names) and names[name_idx] in TEXT_PROPS and 0 <= value_idx < len(variants):
+            if 0 <= name_idx < len(names) and 0 <= value_idx < len(variants):
                 value = variants[value_idx]
-                if isinstance(value, str) and value.strip() and _has_letters(value) and value not in out:
-                    out.append(value)
+                for item in (value if isinstance(value, (list, tuple)) else (value,)):
+                    if isinstance(item, str) and item.strip() and _has_letters(item):
+                        out.append((str(names[name_idx]), item))
         groups = nodes[j] if j < len(nodes) else 0
         i = j + 1 + groups
     return out
@@ -343,9 +384,10 @@ def _tscn_unescape(s: str) -> str:
     return "".join(out)
 
 
-def text_scene_texts(text: str) -> List[str]:
-    """Metin sahnedeki (.tscn) düğümlerin arayüz yazıları; dizeler birden çok satıra yayılabilir."""
-    out: List[str] = []
+def text_scene_props(text: str) -> List[Tuple[str, str]]:
+    """Metin sahnedeki (.tscn) düğümlerin harf içeren dize özellikleri: (özellik, değer); dizeler birden çok satıra
+    yayılabilir."""
+    out: List[Tuple[str, str]] = []
     lines = text.replace("\r\n", "\n").split("\n")
     in_node = False
     i = 0
@@ -379,8 +421,8 @@ def text_scene_texts(text: str) -> List[str]:
                 break
             rest = "\n" + lines[i]
         value = _tscn_unescape("".join(buf))
-        if in_node and m.group(1) in TEXT_PROPS and value.strip() and _has_letters(value) and value not in out:
-            out.append(value)
+        if in_node and value.strip() and _has_letters(value):
+            out.append((m.group(1), value))
         i += 1
     return out
 

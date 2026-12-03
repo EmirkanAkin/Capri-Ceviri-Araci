@@ -89,7 +89,7 @@ def test_map_and_common_events_parse_and_rebuild(utf8, v3):
             ("dialogue", "@1\nHello \\cself[1]!"), ("choice", "Take the sword"), ("choice", "Leave it"), ("ui", "Menu")], \
             "dize değişkeni (122) ve dosya adlı resim kesin metin sayılmaz"
         assert {(x.text, x.channel) for x in doc.slots if not x.context} == {
-            ("pic.png", ("cmd", 150, 0)), ("flag_key", ("cmd", 122, 0))}, "diğerleri motorun kararına kanal olarak gider"
+            ("pic.png", ("cmd", 150, 0)), ("flag_key", ("cmd", 122, 0, 5))}, "diğerleri motorun kararına kanal olarak gider"
         new, changed, lossy = wf.rebuild(doc, {"Take the sword": "Kılıcı al", "Menu": "Menü", "@1\nHello \\cself[1]!": "@1\nMerhaba \\cself[1]!"})
         assert changed == 3 and lossy == (0 if utf8 else 2)
         again = wf.parse(kind, new)

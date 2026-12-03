@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
@@ -36,6 +36,7 @@ class KagGameInfo:
     scenario: List[str]              # kap içindeki .ks dosyaları
     label: str
     encrypted: bool = False
+    channels: set = field(default_factory=set)   # kabul edilen (etiket, parametre) kanalları
 
 
 # ── Algılama ────────────────────────────────────────────────────────────────
@@ -181,7 +182,8 @@ def extract_texts(info: KagGameInfo, log: LogFn = print, files: Optional[List[Sc
     units: List[kag_script.KagText] = []
     for f in files:
         units += kag_script.extract(f.text, f.name, info.dialect, ids)
-    return units
+    info.channels = kag_script.decide(units)
+    return kag_script.select(units, info.channels)
 
 
 def character_names(info: KagGameInfo, log: LogFn = print) -> List[str]:
@@ -210,10 +212,12 @@ def write_translations(info: KagGameInfo, translations: Dict[str, str], log: Log
         raise ValueError("Arşiv şifreli; KiriKiri senaryosu okunamıyor.")
     files = load_scenario(info, log)
     ids = kag_script.character_ids(f.text for f in files) if info.dialect == "tyrano" else {}
+    per_file = {f.name: kag_script.extract(f.text, f.name, info.dialect, ids) for f in files}
+    accepted = kag_script.decide(u for units in per_file.values() for u in units)   # okumadaki kararın aynısı
     changes: Dict[str, bytes] = {}
     total = 0
     for f in files:
-        units = kag_script.extract(f.text, f.name, info.dialect, ids)
+        units = kag_script.select(per_file[f.name], accepted)
         new, changed = kag_script.apply(f.text, units, translations)
         if changed:
             changes[f.name] = kag_script.encode(new, f.encoding, info.dialect)

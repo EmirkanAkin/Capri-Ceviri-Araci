@@ -11,6 +11,24 @@
   ekranları ve `label _(…)` gibi bazı `_()` metinleri atlanıyordu. Artık .rpyc içindeki `_()` metinleri okunup
   şablonda olmayanlar ayrı bir strings dosyasına ekleniyor (zaten olanlar tekrar yazılmıyor). Ren'Py'nin örnek
   oyununda gözden kaçan ekran metni 18'den 0'a indi.
+- **Kanal sistemi bütün motorlarda.** 1.1.1'de MV / MZ ve WOLF'a gelen "kanal" kararı (bir yer çoğunlukla okunacak metin
+  taşıyorsa çevrilir; anahtar, dosya adı, karşılaştırılan değer ve kod çevrilmez) artık her motorda:
+  - **Unity:** Oyunun kendi bileşenlerindeki metin alanları (sınıf + alan yolu bir kanal), dil sütunlu CSV tabloları ve
+    Naninovel 1.20+ senaryolarının metin haritası okunuyor. `{MCName}` gibi yer tutucular kod sanılmıyor; okuyucu artık
+    başka metin bulunsa da kuruluyor. Denenen Naninovel oyununda çıkarılan satır 4'ten 9.802'ye çıktı.
+  - **TyranoScript / KiriKiri:** Bilinen etiketlerin dışındaki etiket parametreleri (eklenti düğmeleri, açılır mesajlar)
+    etiket + parametre kanalıyla değerlendiriliyor; dosya, hedef, koşul, renk gibi teknik parametreler hiç aday olmuyor.
+  - **Godot:** Sahnelerdeki oyuna özel dize özellikleri (`dialogue = "…"`) özellik adı kanalıyla tabloya ekleniyor.
+  - **RPG Maker XP / VX / VX Ace:** Olay betik satırlarındaki (355/655, VX Ace'te 122) ve Scripts dosyasındaki Ruby
+    dizgileri çevriliyor (bölüm başına kanal: Vocab gibi metin bölümlerinde etiketler de). `#{…}` araya eklemeleri
+    korunuyor; çeviri aynı araya eklemeleri taşımıyorsa yazılmıyor.
+  - **Ren'Py:** `_()` ile işaretlenmemiş ekran metinleri (`text "…"`, `textbutton "…"`, `renpy.notify("…")`) de strings
+    dosyasına ekleniyor; kaynaklı oyunlarda da. Ren'Py bu tabloyu yalnızca ekrana çizilen metne uyguladığı için oyun
+    mantığı etkilenmiyor.
+  - **WOLF:** "Değişkene metin" komutları hedef değişken başına ayrı kanal.
+  - **Unreal:** .locres girdilerinde Latin dışı kaynak diller (Japonca, Çince…) de alınıyor.
+- **Cümle puanı daha isabetli.** İspanyolca / Portekizce / Fransızca / Almanca / İtalyanca / Rusça satırlar İngilizce
+  sanılmıyor; "like this..." gibi cümleler kod sayılmıyor.
 
 ## [1.1.1] - 2026-12-01
 ### Metin bulma motoru

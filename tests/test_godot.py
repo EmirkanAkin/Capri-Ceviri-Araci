@@ -215,3 +215,15 @@ def test_encrypted_pack_is_reported(tmp_path, monkeypatch):
     bridge._select_game(str(root))
     run_sync(bridge, "analyze")
     assert bridge._game["analysis"]["lines"] == 0 and "şifreli" in bridge._game["analysis"]["advice"][0]["text"]
+
+
+def test_custom_scene_properties_use_property_channels():
+    text = ('[gd_scene format=3]\n[node name="Npc" type="Node2D"]\nscript = ExtResource("1")\n'
+            'dialogue = "The bridge is out, so you will have to swim across."\nanim_name = "idle_loop"\n'
+            '[node name="Npc2" type="Node2D"]\ndialogue = "Thanks"\nanim_name = "walk"\n'
+            '[node name="L" type="Label"]\ntext = "Start"\n')
+    pairs = eg.text_scene_props(text)
+    assert ("dialogue", "Thanks") in pairs and ("anim_name", "walk") in pairs
+    assert eg.text_scene_texts(text) == ["Start"], "bilinen özellikler değişmedi"
+    accepted = eg._accepted_props([("a.tscn", p, v) for p, v in pairs])
+    assert accepted == {"dialogue"}
