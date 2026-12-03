@@ -45,9 +45,10 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `engine_common.py` | Ortak motor: OPUS-MT / NLLB (CTranslate2 veya PyTorch), önbellek, etiket koruma, nidalar |
 | `providers.py` | Çeviri sağlayıcıları (yerel modeller, Ollama, Gemini, OpenAI) ve model indirme |
 | `cloud_providers.py` | Ek bulut sağlayıcıları |
-| `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF) |
+| `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF); satır satır çeviren modellerde satırlara bölünmüş cümleyi birlikte çevirme |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
-| `text_fit.py` | Metin kutusuna sığma denetimi |
+| `text_fit.py` | Metin kutusuna sığma: genişlik ölçüsü, RPG Maker mesajlarının pencereye göre satır / sayfa düzeni (eklentilerin pencere ayarları dahil), sabit satırlı mesajlara dağıtma |
+| `translation_check.py` | Çıktı denetimi: başka alfabe karışan ya da kaynak dilde kalan satırlar başka modelle yeniden çevrilir; model başına hata oranı (sık bozan model sona) |
 | `coverage_scan.py` | Motordan bağımsız "gözden kaçan metin" taraması: oyunun dosyalarında olup çeviriye alınmayan kaynak dil cümleleri (analizde ve çeviri sonunda) |
 | `text_discovery.py` | Çevrilecek metni bulma: cümle puanı, kanal kararı, oyunun okuduğu metin dosyaları, iki dilli dizgiler, kapsam denetimi (motordan bağımsız) |
 | `translation_plan.py` | Çeviri planı: deneme sınırı, karma motor ve bağlam; bütün çeviri yolları modele göndermeden önce uygular |
@@ -64,8 +65,8 @@ biçimlerini okur.
 | Motor | Modüller |
 |---|---|
 | Ren'Py | `engine_renpy.py` |
-| RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rgss_scripts.py` (XP / VX / VX Ace Ruby betiklerindeki metinler), `rpgm_fonts.py` (MV / MZ yedek font), `rpgm_scripts.py` (eklenti dosyalarındaki ve olay betiklerindeki metinler), `rpgm_coverage.py` (kapsam denetimi) |
-| Unity | `engine_unity.py`, `unity_typed.py`, `unity_i2.py`, `unity_localization.py`, `unity_naninovel.py`, `unity_utage.py`, `unity_bepinex.py`, `bepinex_installer.py`, `unity_xunity.py` (oyunda hazır XUnity çeviri paketi) |
+| RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rgss_scripts.py` (XP / VX / VX Ace Ruby betiklerindeki metinler), `rpgm_fonts.py` (MV / MZ yedek font), `rpgm_scripts.py` (eklenti dosyalarındaki ve olay betiklerindeki metinler), `rpgm_slots.py` (MV / MZ veri dosyalarındaki metin yerleri; mesajlar tek birim), `rpgm_plugin_meta.py` (eklenti parametre / komut türleri), `rpgm_coverage.py` (kapsam denetimi) |
+| Unity | `engine_unity.py`, `unity_typed.py` (tip bilgisiyle bileşen metinleri; Addressables paketleri dahil), `unity_i2.py`, `unity_localization.py`, `unity_naninovel.py`, `unity_utage.py`, `unity_bepinex.py`, `bepinex_installer.py`, `unity_xunity.py` (oyunda hazır XUnity çeviri paketi) |
 | Unreal | `engine_unreal.py`, `unreal_pak.py` |
 | Godot | `engine_godot.py`, `godot_formats.py`, `godot_script.py` |
 | TyranoScript / KiriKiri | `engine_kag.py`, `kag_script.py` |

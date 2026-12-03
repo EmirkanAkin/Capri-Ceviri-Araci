@@ -205,6 +205,51 @@ _SKIP_DIRS = {"autobackup1", "autobackup2", "autobackup3", "_capri_backups", "sa
 _CODE_IN_PATH = re.compile(r"\\[A-Za-z]+\[[^\]]*\]")
 
 
+def _group(slot) -> tuple:
+    """Satır genişliği grubu: mesaj / seçenek / resim yazısı ya da kanal (ör. veritabanı alanı)."""
+    return slot.channel if slot.channel else (slot.context,)
+
+
+def _fit_lines(docs, translations: Dict[str, str], log: LogFn,
+               memory: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """WOLF satırları kendiliğinden kaydırmaz: çeviri, aynı yerdeki kaynak metinlerin satır genişliğine göre
+    kelime sınırından kaydırılır (text_fit.wrap_text). Tek satırlık yerlere (ad, menü) satır sonu eklenmez.
+    memory (çeviri belleği): yedeği olmayan, daha önce çevrilip yazılmış oyunda yerindeki çeviri tanınır; ölçü özgün
+    metinden alınır ve yerindeki çeviri de kaydırılır."""
+    import text_fit
+    reverse: Dict[bool, Dict[str, str]] = {}
+
+    def original(slot, utf8: bool) -> Optional[str]:
+        if not memory or slot.text in translations:
+            return None
+        if utf8 not in reverse:
+            seen: Dict[str, set] = {}
+            for src, tgt in memory.items():
+                if isinstance(tgt, str) and tgt and tgt != src:
+                    seen.setdefault(wf.stored(tgt, utf8), set()).add(src)
+            reverse[utf8] = {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
+        return reverse[utf8].get(slot.text)
+
+    pairs = [(slot, original(slot, doc.utf8)) for *_x, doc in docs for slot in doc.slots]
+    budgets = text_fit.wrap_budgets(((_group(s), src or s.text) for s, src in pairs), text_fit.wolf_width)
+    out = dict(translations)
+    wrapped = 0
+    for slot, src in pairs:
+        budget = budgets.get(_group(slot))
+        target = translations.get(slot.text) or (slot.text if src else None)
+        if not budget or not target or (target == slot.text and not src):
+            continue
+        new = text_fit.wrap_text(target, budget[0], text_fit.wolf_width, budget[1])
+        prev = out.get(slot.text)
+        # Aynı metin birden çok yerde: en dar yerin kaydırması (daha çok satır sonu) seçilir
+        if new != target and (prev in (None, target) or new.count("\n") > prev.count("\n")):
+            out[slot.text] = new
+            wrapped += 1
+    if wrapped:
+        log(f"WOLF RPG: pencereden taşacak {wrapped} metin satır sınırına göre kaydırıldı")
+    return out
+
+
 def _references(docs) -> List[Tuple[Tuple[str, ...], str, bool]]:
     """Oyun verisinde geçen dosya yolları: (klasörler, ad, adın sonu değişken mi).
     "Data/Import/UserText\\cself[5].txt" → (("import",), "usertext", True)."""
@@ -353,11 +398,13 @@ def files_to_backup(info: WolfGameInfo) -> List[Path]:
     return out
 
 
-def write_translations(info: WolfGameInfo, translations: Dict[str, str], log: LogFn = print) -> Tuple[int, int]:
-    """(yazılan dize, harfi kayıplı dize). Dosyalar özgün hâllerinden üretilir (yedek geri yüklendikten sonra)."""
+def write_translations(info: WolfGameInfo, translations: Dict[str, str], log: LogFn = print,
+                       memory: Optional[Dict[str, str]] = None) -> Tuple[int, int]:
+    """(yazılan dize, harfi kayıplı dize). Dosyalar özgün hâllerinden üretilir (yedek geri yüklendikten sonra).
+    memory: bütün çeviri belleği (yedeksiz, önceden çevrilmiş oyunda satır kaydırma için; bkz. _fit_lines)."""
     written = lossy = 0
     docs = _docs(info, log)
-    full = _full_translations(docs, translations)
+    full = _fit_lines(docs, _full_translations(docs, translations), log, memory)
     for _kind, rel, _data, doc in docs:
         new, changed, lost = wf.rebuild(doc, full)
         if not new:

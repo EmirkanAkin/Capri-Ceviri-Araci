@@ -43,6 +43,7 @@ from languages import renpy_language_name
 from fileio import atomic_write_text
 import text_discovery
 import text_fit
+import translation_check
 import translation_plan
 import cloud_providers
 from user_errors import describe_error
@@ -1887,7 +1888,7 @@ class CapriBridge:
         cache = _read_json(cache_path_for(Path(game["root"]), game["type"], model, target), {})
         uniques = game.get("uniques")
         if uniques:
-            pending = [u for u in uniques if u not in cache]
+            pending = [u for u in uniques if u not in cache and re.search(r"[^\W\d_]", u)]   # harfsiz satır çevrilmez
             cached, chars = len(uniques) - len(pending), sum(len(u) for u in pending)
         else:   # Ren'Py: kesin liste yok, ortalamadan kestirilir
             cached = min(len(cache), total)
@@ -2683,16 +2684,26 @@ class CapriBridge:
                 translations[src] = localize_interjection(src, s["target"])
             elif not re.search(r"[^\W\d_]", src):   # harf yok (sayı/noktalama); Japonca/Çince satırlar çevrilir
                 translations[src] = src
-        # Önbellekte kendisiyle kayıtlı Çince/Japonca/Korece satır: eskiden "harf yok" sayılıp çevrilmeden bırakılmıştı
+        # Sözlük ve ünlem karşılıkları da çeviri belleğine yazılır: ilerleme tahmini ve editör onları çevrilmiş sayar
+        fixed = {src: t for src, t in translations.items() if re.search(r"[^\W\d_]", src) and cache.get(src) != t}
+        if fixed:
+            cache.update(fixed)
+            cache.save()
+        # Önbellekte kendisiyle kayıtlı Çince/Japonca/Korece satır: eskiden "harf yok" sayılıp çevrilmeden bırakılmıştı.
+        # Başka dile / alfabeye kaymış ya da kaynak dilde kalmış eski çeviriler de yeniden çevrilir (translation_check).
         foreign = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
         cjk_target = s["target"] in ("ja", "zh-CN", "zh-TW", "ko")
 
         def stale(src: str) -> bool:
-            return not cjk_target and cache.get(src) == src and bool(foreign.search(src))
+            cached = cache.get(src)
+            return (not cjk_target and cached == src and bool(foreign.search(src))) \
+                or bool(translation_check.problem(src, cached or "", s["target"]))
         missing = [src for src in unique if src not in translations and (src not in cache or stale(src))]
-        self._log(f"Benzersiz: {_n(len(unique))} · Önbellekte: {_n(len(unique) - len(missing))} · Çevrilecek: {_n(len(missing))}")
+        redo = sum(1 for src in missing if src in cache)
+        self._log(f"Benzersiz: {_n(len(unique))} · Önbellekte: {_n(len(unique) - len(missing))} · Çevrilecek: {_n(len(missing))}"
+                  + (f" (önbellekteki {_n(redo)} bozuk çeviri yenilenecek)" if redo else ""))
         missing = translation_plan.prepare(missing, unique, cache.data, cache_path, self._log)
-        source = source_lang or ("en" if s["source"] == "auto" else s["source"])
+        source = source_lang or (detect_source_language(unique) if s["source"] == "auto" else s["source"])
         extra = self._extra_instruction() if extra is None else extra
         if missing:
             if model == "gemini":
@@ -2803,10 +2814,19 @@ class CapriBridge:
         use_bridge = False
         # Utage gibi senaryosu dosyada açık oyunlar IL2CPP olsa da köprüye ihtiyaç duymaz
         scenario_in_files = any(t.format_type in ("utage", "typed", "loc_file", "loc_bundle") for t in texts)
-        if not pack and (not texts or (info.runtime == "IL2CPP" and not scenario_in_files)):
+        import unity_typed
+        # Yerinde yazılamayan paketlerdeki metinler (ikili Addressables kataloğu, çok büyük paket): oyunda XUnity ile
+        runtime = {t.source_file for t in unity_typed.runtime_only(info, texts)}
+        runtime_count = sum(1 for t in texts if t.format_type == "typed" and t.source_file in runtime)
+        if not pack and (not texts or runtime or (info.runtime == "IL2CPP" and not scenario_in_files)):
             import bepinex_installer
             installed = is_bepinex_installed(info.root)
             use_bridge = self._ask("BepInEx köprüsü", (
+                (f"Bu oyunun {_n(runtime_count)} metni, yerinde güvenle değiştirilemeyen bir paketin içinde "
+                 "(Addressables, ikili katalog ya da çok büyük paket). Bu metinleri oyunda göstermek için "
+                 + ("XUnity.AutoTranslator dosyaları yazılsın mı?" if installed else
+                    "BepInEx ve XUnity.AutoTranslator GitHub'dan indirilip kurulsun mu? Tek tıkla geri alınabilir.")
+                 + "\n\nHayır dersen bu metinler İngilizce kalır.") if runtime else
                 ("Bu oyunun metinlerinin bir kısmı dosyalarda açık değil (IL2CPP / paketli).\n\n"
                  "Çeviriyi oyunda göstermek için XUnity.AutoTranslator dosyaları yazılsın mı?" if installed else
                  "Bu oyunun metinlerinin bir kısmı dosyalarda açık değil (IL2CPP / paketli).\n\n"
@@ -2820,12 +2840,16 @@ class CapriBridge:
                  "Tek tıkla geri alınabilir.\n\nHayır dersen bu oyun çevrilemez.")))
             if not use_bridge and not texts:
                 raise UserError("Metinler dosyalarda açık değil; BepInEx olmadan çevrilemez. İstersen çeviriyi yeniden başlatıp izin ver.")
+            if runtime and not use_bridge:
+                self._log(f"Uyarı: {_n(runtime_count)} metin yerinde yazılamayan pakette; XUnity olmadan İngilizce kalır.")
         if self._want_backup(game):
             from engine_unity import localization_outputs
             files = {info.root / t.source_file for t in texts if t.format_type == "tsv_file"}
             if info.resources_assets_path and any(t.source_file == "resources.assets" for t in texts):
                 files.add(info.resources_assets_path)
-            files |= {info.data_dir / t.source_file for t in texts if t.format_type in ("utage", "tsv_col", "i2", "typed")}
+            files |= {info.data_dir / t.source_file for t in texts if t.format_type in ("utage", "tsv_col", "i2", "typed")
+                      and t.source_file not in runtime}      # yazılmayacak paket yedeklenmez
+            files |= set(unity_typed.backup_files(info, texts))
             loc_backup, loc_created = localization_outputs(info, texts, s["target"])
             files |= set(loc_backup)
             if pack:
@@ -3305,7 +3329,11 @@ class CapriBridge:
 
     def _write_wolf(self, info: Any, translations: Dict[str, str]) -> int:
         import engine_wolf
-        written, lossy = engine_wolf.write_translations(info, translations, self._log)
+        try:                                     # çeviri belleği: oyunda yerinde duran eski çevirileri tanımak için
+            memory = _read_json(self._cache_path(), {})
+        except Exception:
+            memory = {}
+        written, lossy = engine_wolf.write_translations(info, translations, self._log, memory=memory)
         if lossy:
             self._notify(f"{_n(lossy)} satırda harfler sadeleşti", self.WOLF_SJIS_NOTE, "warn", "alert")
         self._safely(lambda: self._report_coverage(*engine_wolf.coverage(engine_wolf.detect_wolf(info.root),

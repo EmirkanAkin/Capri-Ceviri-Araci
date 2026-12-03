@@ -133,6 +133,12 @@ def encode(text: str, utf8: bool, template: bytes) -> Tuple[bytes, bool]:
         return simple.encode("cp932", errors="replace") + tail, True
 
 
+def stored(text: str, utf8: bool) -> str:
+    """Metnin oyun dosyasına yazıldıktan sonraki hâli (Shift-JIS'te sadeleşmiş harflerle)."""
+    raw, _lost = encode(text, utf8, b"")
+    return decode(raw, utf8)
+
+
 # ── Komutlar ────────────────────────────────────────────────────────────────
 def _route(r: _R) -> None:
     r.u8()
@@ -234,7 +240,9 @@ def _map_body(r: _R, version: int) -> None:
         layers = r.u32()
         v35 = True
     if r.p == len(r.d) - 1:
-        if r.u8() != 0x66:
+        # Karo verisi olmayan boş yer tutucu harita: sondaki bayt çoğunlukla 0x66, bazı oyunlarda rastgele; olayı
+        # olmayan haritada okunacak bir şey yoktur
+        if r.u8() != 0x66 and events:
             raise WolfFormatError("harita sonu bulunamadı")
         return
     read_tiles = True

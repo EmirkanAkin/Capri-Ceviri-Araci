@@ -35,8 +35,9 @@ Kod hazır ve testlerden geçiyor; satışta olan bir oyunda açıp bakmak gerek
 - **Motorlar:** Godot, TyranoScript (NW.js içindeki paket), KiriKiri (`patch.xp3`), WOLF RPG (veritabanı ve arşivi geri
   koyma), Unreal (şifresiz oyunda `~mods` yaması), RPG Maker şifreli arşivleri, Utage / I2 / Naninovel / PlayMaker
   (oyun içi görünüm).
-- **RPG Maker MV eklenti komutları:** GabText ve D_TEXT dışında metin taşıyan bir eklenti komutu görülürse
-  `engine_rpgmaker.MV_TEXT_COMMANDS` tablosuna eklenir.
+- **Addressables paketindeki metinler oyunda:** İkili katalogla (`catalog.bin`) gelen ya da çok büyük paketlerdeki metinler
+  XUnity ile gösteriliyor; Naninovel'in bu yoldan yakalanması gerçek bir oyunda açılıp denenmeli. İkili katalogda CRC
+  kaydını kapatmak çözülürse bu paketler de yerinde yazılabilir.
 - **Pencere yakalama:** Seçilen pencere PrintWindow ile okunuyor; çizimi boş dönen (özel tam ekran DirectX) oyunlarda
   ekrandaki yerine düşülüyor. Farklı oyunlarda denenmeli.
 

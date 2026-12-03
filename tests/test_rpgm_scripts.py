@@ -83,7 +83,7 @@ def test_engine_extracts_and_writes_scene_texts(tmp_path):
     game = _game(tmp_path)
     data = game / "www" / "data"
     texts = extract_texts_mv_mz(data, log=lambda m: None)
-    assert "Draining Kiss" in {t.original for t in texts} and "Welcome to our village, traveler." in {t.original for t in texts}
+    assert "Draining Kiss" in {t.original for t in texts} and "Welcome to our village, traveler.\nThe king is waiting for you." in {t.original for t in texts}
     write_translations_mv_mz(data, {"Draining Kiss": "Emen Öpücük"}, log=lambda m: None)
     assert "'Emen Öpücük'" in (data.parent / "js" / "plugins" / "SceneDemo.js").read_text(encoding="utf-8")
 

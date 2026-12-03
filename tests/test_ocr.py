@@ -32,12 +32,12 @@ def test_gemini_model_order_ranks_and_filters(monkeypatch):
     names = ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite",
              "gemma-4-31b-it", "gemini-3.8-flash-tts", "gemini-2.5-flash-image", "lyria-3.5"]
     ranked = sorted([n for n in names if not providers._GEMINI_EXCLUDE.search(n)], key=providers._gemini_rank)
-    assert ranked[:2] == ["gemini-flash-lite-latest", "gemini-3.5-flash-lite"]
+    assert ranked[:2] == ["gemini-3.5-flash-lite", "gemini-flash-lite-latest"], "takma ad (-latest) sabit sürümden sonra"
     assert ranked[-1] == "gemma-4-31b-it" and "gemini-3.8-flash-tts" not in ranked
     monkeypatch.setattr(providers, "gemini_models", lambda key="", refresh=False: ranked)
     order = providers.gemini_model_order("gemini-2.5-pro")
     assert order[0] == "gemini-2.5-pro" and order.count("gemini-2.5-pro") == 1
-    assert providers.gemini_model_order("auto")[0] == "gemini-flash-lite-latest"
+    assert providers.gemini_model_order("auto")[0] == "gemini-3.5-flash-lite"
 
 
 def test_gemini_preview_falls_back_to_next_model(monkeypatch):

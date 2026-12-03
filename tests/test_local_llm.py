@@ -258,3 +258,23 @@ def test_nested_wrapper_folders_are_detected(tmp_path):
         (busy / f"klasor{i}" / "alt").mkdir(parents=True)
     make_rpgmaker_game(busy / "klasor0" / "alt" / "Oyun")
     assert app_modern.detect_any_game_type(str(busy))[0] is None, "kalabalık klasörlerde derin tarama yapılmaz"
+
+
+def test_line_by_line_models_translate_split_sentences_together(monkeypatch):
+    """MiLMMT satır satır çevirir; satırlara bölünmüş cümle birlikte çevrilip aynı sayıda satıra bölünür, ayrı
+    konuşmalar (etiket, köşeli başlık, noktalı satır) ayrı kalır."""
+    sent = []
+
+    class Fake:
+        def complete(self, model_id, prompt, stop, temperature, budget, timeout, log):
+            text = prompt.rsplit("\n", 2)[-2] if "\n" in prompt else prompt
+            sent.append(text)
+            return "çeviri " * 6
+
+    monkeypatch.setattr(local_llm, "SERVER", Fake())
+    monkeypatch.setattr("engine_common.milmmt_prompt", lambda text, s, t: f"istem\n{text}\n")
+    out = local_llm.translate_one("milmmt-4b", "【Old man】\nWould you like to walk\nwith me to the river?\nOk.",
+                                  "en", "tr", log=lambda s: None)
+    assert sent == ["【Old man】", "Would you like to walk with me to the river?", "Ok."]
+    assert len(out.split("\n")) == 4, "satır düzeni korunur"
+    assert local_llm.sentence_groups(["Master:", "Ah, Emma", "and you"]) == [["Master:"], ["Ah, Emma", "and you"]]

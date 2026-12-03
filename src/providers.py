@@ -23,6 +23,7 @@ import requests
 
 from paths import APP_DIR
 import cloud_providers
+import translation_check
 CONFIG_FILE = APP_DIR / "portable_cache" / "providers.json"
 LEGACY_CONFIG_FILE = APP_DIR / "config_providers.json"
 GEMINI_LEGACY_FILE = APP_DIR / "gemini_api_key.txt"
@@ -228,8 +229,29 @@ _GEMINI_EXCLUDE = re.compile(
     r"customtools|live|audio|veo|imagen|aqa|learnlm", re.I)
 
 
-def _gemini_rank(name: str) -> Tuple[int, float, int, str]:
-    """Hız sırası: flash-lite → flash → diğer → pro → gemma; aynı sınıfta yeni sürüm önce."""
+# Çeviri kalitesi ölçümü (aynı 28 satırlık partiler, Türkçe hedef, 2026-12): 3.1-flash-lite bozuk kelime üretmedi;
+# 3.5-flash-lite ve onu gösteren -latest takma adı her partide birkaç uydurma kelime ("akklı", "Tapkanın", "tmm") ve
+# yanlış anlam ("Sagittarius" → "Yaylar") üretti. Ölçülmemiş modeller: sabit sürüm, önizleme, takma ad sırasıyla.
+GEMINI_TRANSLATION_QUALITY = {"gemini-3.1-flash-lite": 0, "gemini-3.5-flash-lite": 2, "gemini-flash-lite-latest": 2}
+GEMINI_TRANSLATION_DEFAULTS = ["gemini-3.1-flash-lite", "gemini-flash-lite-latest"]
+
+
+def gemini_poor_translator(name: str) -> bool:
+    """Çeviride bozuk kelime ürettiği ölçülen model (kullanıcı seçmiş olsa da önce daha iyisi denenir)."""
+    return GEMINI_TRANSLATION_QUALITY.get((name or "").lower(), 1) >= 2
+
+
+def gemini_quality_rank(name: str) -> Tuple[int, int, float, str]:
+    """Çeviri sırası (aynı hız sınıfındaki modeller arasında): ölçülmüş kalite, sonra sabit sürüm → önizleme →
+    takma ad (-latest: Google'ın her an başka modele yönlendirebildiği ad), aynı türde yeni sürüm önce."""
+    n = name.lower()
+    alias = 2 if "latest" in n else 1 if ("preview" in n or "exp" in n) else 0
+    version = re.search(r"(\d+(?:\.\d+)?)", n)
+    return GEMINI_TRANSLATION_QUALITY.get(n, 1), alias, -(float(version.group(1)) if version else 0.0), n
+
+
+def _gemini_rank(name: str) -> Tuple[int, Tuple[int, int, float, str]]:
+    """Listeleme sırası: flash-lite → flash → diğer → pro → gemma; aynı sınıfta çeviri kalitesi."""
     n = name.lower()
     if "gemma" in n:
         tier = 4
@@ -241,9 +263,7 @@ def _gemini_rank(name: str) -> Tuple[int, float, int, str]:
         tier = 3
     else:
         tier = 2
-    version = re.search(r"(\d+(?:\.\d+)?)", n)
-    ver = 99.0 if "latest" in n else float(version.group(1)) if version else 0.0
-    return tier, -ver, ("preview" in n or "exp" in n), n
+    return tier, gemini_quality_rank(n)
 
 
 def gemini_models(api_key: str = "", refresh: bool = False) -> List[str]:
@@ -251,7 +271,7 @@ def gemini_models(api_key: str = "", refresh: bool = False) -> List[str]:
     try:
         cached = json.loads(GEMINI_MODELS_FILE.read_text(encoding="utf-8"))
         if not refresh and time.time() - cached.get("time", 0) < 12 * 3600 and cached.get("models"):
-            return cached["models"]
+            return sorted(cached["models"], key=_gemini_rank)      # sıralama kuralı değişmiş olabilir
     except (OSError, ValueError):
         cached = {}
     key = api_key or next(iter(load_provider_config().gemini_keys), "")
@@ -1182,7 +1202,7 @@ def translate_with_cloud(
         system += "\n\n" + extra_instruction
     failed = failed_out if failed_out is not None else set()
     batch_size = 50 if provider in ("deepl", *cloud_providers.MT_PROVIDERS) else 40
-    total, done, last_flush = len(missing), 0, time.monotonic()
+    total, done, last_flush, rechecked = len(missing), 0, time.monotonic(), 0
     log(f"{label} ile {total} benzersiz satır çevriliyor… [Hedef: {target_lang}]")
 
     def flush() -> None:
@@ -1222,6 +1242,15 @@ def translate_with_cloud(
         chunk = missing[i:i + batch_size]
         try:
             results = translate_items(chunk)
+            # Başka dile / alfabeye kaymış satırlar bir kez daha istenir (modelin ikinci yanıtı çoğunlukla düzgündür)
+            suspect = [k for k, (src, tr) in enumerate(zip(chunk, results))
+                       if tr and translation_check.problem(src, tr, target_lang)]
+            if suspect:
+                rechecked += len(suspect)
+                again = translate_items([chunk[k] for k in suspect])
+                for k, tr in zip(suspect, again):
+                    ok = tr and translation_check.acceptable_retry(chunk[k], tr, target_lang)
+                    results[k] = tr if ok else None
         except RuntimeError as err:
             log(f"Uyarı: {err}")
             results = [None] * len(chunk)
@@ -1244,6 +1273,8 @@ def translate_with_cloud(
             except BaseException:
                 flush()  # iptalde ilerleme kaybolmasın
                 raise
+    if rechecked:
+        log(f"Denetim: başka dile ya da alfabeye kayan {rechecked} satır yeniden istendi.")
     if failed:
         log(f"Uyarı: {len(failed)} satır {label} yanıtı geçersiz olduğu için kaynak metinle bırakıldı.")
     return done

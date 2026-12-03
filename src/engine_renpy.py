@@ -36,6 +36,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable
 from fileio import atomic_write_text
 import cloud_providers
+import translation_check
 
 
 LogFn = Callable[[str], None]
@@ -2305,11 +2306,15 @@ def translate_with_gemini(
         preferred = load_provider_config().gemini_model
         model_order = fast_gemini_models(gemini_model_order(preferred, api_keys[0] if api_keys else ""), preferred)
     except Exception:
-        model_order = fast_gemini_models([], "auto")
+        preferred, model_order = "auto", fast_gemini_models([], "auto")
     log(f"Gemini modelleri: {', '.join(model_order)}")
+    if preferred not in ("", "auto") and model_order and model_order[0] != preferred:
+        log(f"Not: seçili model ({preferred}) Türkçe çeviride bozuk kelime ürettiği ya da sık hatalı yanıt verdiği "
+            f"için önce {model_order[0]} kullanılıyor. Çeviri motorları sayfasında 'Otomatik' önerilir.")
     _logged_exhausted: set[str] = set()   # "kota doldu" her model için bir kez yazılır (iş parçacığı başına değil)
     dead_keys: set[int] = set()            # 401/403 veren anahtarlar: bu çeviride bir daha kullanılmaz (tüm işçiler)
     _logged_notes: set[str] = set()
+    rechecked = [0]                        # denetimden geçemeyip başka modelle yeniden çevrilen satır
 
     def _log_once(key: str, text: str) -> None:
         if key not in _logged_notes:
@@ -2345,13 +2350,16 @@ def translate_with_gemini(
                 quota_exhausted.clear()
                 temp_failed.clear()
 
-        def _get_candidates() -> list[str]:
+        def _get_candidates(skip: frozenset = frozenset()) -> list[str]:
+            """Kullanılabilir modeller; sık sorunlu çeviri döndüren model sona. skip: bu partide sorunlu yanıt veren
+            model (başka model yoksa o da denenir)."""
             now = time.monotonic()
-            return [
+            usable = [
                 m for m in all_models
                 if m not in quota_exhausted
                 and (m not in temp_failed or now - temp_failed[m] > 15)
             ]
+            return translation_check.rank([m for m in usable if m not in skip] or usable)
 
         no_thinking_config: set[str] = set()
 
@@ -2369,20 +2377,21 @@ def translate_with_gemini(
             }
             return json.dumps(payload).encode("utf-8")
 
-        def _call_gemini_api(items: list[str]) -> list[str] | None:
+        def _call_gemini_api(items: list[str], skip: frozenset = frozenset()) -> tuple[list[str], str] | None:
+            """(çeviriler, yanıt veren model) ya da None."""
             if not items:
-                return []
+                return [], ""
 
             bad_answers = 0
             attempt = 0
             while attempt < 4:
                 attempt += 1
                 _usable_key()
-                candidates = _get_candidates()
+                candidates = _get_candidates(skip)
                 if not candidates:
                     # Tüm modeller geçici hız sınırında (RPM) — 5 sn nefes al ve tekrar dene
                     time.sleep(5)
-                    candidates = _get_candidates()
+                    candidates = _get_candidates(skip)
                     if not candidates:
                         # Hâlâ yoksa temp_failed temizle ve devam et
                         temp_failed.clear()
@@ -2416,16 +2425,9 @@ def translate_with_gemini(
                             res_data = json.loads(resp.read().decode("utf-8"))
                         translated = gemini_answer(res_data, len(items))
                         if translated is not None:
-                            # Çalışan modeli listenin başına al (ve diğer çevirilerle paylaş)
-                            try:
-                                from providers import note_gemini_success
-                                note_gemini_success(model_name)
-                            except Exception:
-                                pass
-                            if model_name in all_models and all_models[0] != model_name:
-                                all_models.remove(model_name)
-                                all_models.insert(0, model_name)
-                            return translated
+                            # Sıra kaliteye göredir: yanıt veren yedek model öne alınmaz (geçici hatadaki model 15 sn
+                            # sonra yeniden denenir); hız sınırı yüzünden kalitesi düşük modele kalıcı geçilmez.
+                            return translated, model_name
                         # Yanıt geldi ama kullanılamıyor: içerik filtresine takılan satırı başka model de
                         # çevirmez. Parti ikiye bölünür, sorunlu satır ayrışır (eskiden 21 model × 4 tur denenirdi).
                         bad_answers += 1
@@ -2495,21 +2497,47 @@ def translate_with_gemini(
                     attempt -= 1          # anahtar değişimi deneme hakkı yemez
             return None
 
+        def _second_opinion(items: list[str], first_model: str) -> dict[str, str]:
+            """Denetimden geçemeyen satırlar başka bir modelle bir kez daha çevrilir; yine geçemeyen satır kaynak
+            metinle kalır, önbelleğe yazılmaz (sonraki çeviride yeniden denenir)."""
+            rechecked[0] += len(items)
+            answer = _call_gemini_api(items, skip=frozenset({first_model}))
+            out: dict[str, str] = {}
+            if answer is not None:
+                translation_check.record(answer[1], len(items),
+                                         sum(bool(translation_check.problem(s, t, target_lang))
+                                             for s, t in zip(items, answer[0])))
+            for i, src in enumerate(items):
+                tr = answer[0][i] if answer is not None else ""
+                if tr and tags_ok(src, tr) and translation_check.acceptable_retry(src, tr, target_lang):
+                    out[src] = tr
+                else:
+                    out[src] = src
+                    failed.add(src)
+            return out
+
         def _translate_subchunk(items: list[str]) -> dict[str, str]:
             if not items:
                 return {}
             try:
-                translated = _call_gemini_api(items)
-                if translated is not None:
+                answer = _call_gemini_api(items)
+                if answer is not None:
+                    translated, model_name = answer
                     results = {}
+                    suspect: list[str] = []
                     for src, tr in zip(items, translated):
                         src_str = str(src) if src is not None else ""
                         tr_str = str(tr) if tr is not None else ""
-                        if tr_str and tags_ok(src_str, tr_str):
-                            results[src_str] = tr_str
-                        else:
+                        if not (tr_str and tags_ok(src_str, tr_str)):
                             results[src_str] = src_str
                             failed.add(src_str)
+                        elif translation_check.problem(src_str, tr_str, target_lang):
+                            suspect.append(src_str)       # başka dile / alfabeye kaymış: başka modelle yeniden
+                        else:
+                            results[src_str] = tr_str
+                    translation_check.record(model_name, len(items), len(suspect))
+                    if suspect:
+                        results.update(_second_opinion(suspect, model_name))
                     return results
 
                 if len(items) > 1:
@@ -2615,6 +2643,8 @@ def translate_with_gemini(
             _write_cache_file(cache, cache_path, failed)
             raise errors[0]
 
+    if rechecked[0]:
+        log(f"Denetim: başka dile ya da alfabeye kayan {rechecked[0]} satır başka bir modelle yeniden çevrildi.")
     if failed:
         log(
             f"Uyarı: {len(failed)} satır Gemini'den geçerli yanıt alınamadığı için "
@@ -2624,14 +2654,15 @@ def translate_with_gemini(
 
 
 def fast_gemini_models(order: list[str], preferred: str = "auto") -> list[str]:
-    """Orijinal motordaki gibi yalnızca hızlı (lite) modeller. Hız sınırına takılınca yavaş "pro" ya da
-    "düşünen" modellere kaymak bir partiyi dakikalarca bekletiyordu. Kullanıcı ayarlardan bir model seçtiyse
-    o model başta kalır."""
-    picked = [preferred] if preferred and preferred != "auto" else []
-    picked += [name for name in order if "lite" in name.lower()]
-    picked += ["gemini-flash-lite-latest", "gemini-2.5-flash-lite"]
-    unique = list(dict.fromkeys(name for name in picked if name))
-    return unique[:GEMINI_FAST_MODELS]
+    """Çeviride denenecek hızlı (lite) modeller, çeviri kalitesine göre sıralı (providers.gemini_quality_rank):
+    hız sınırına takılınca yavaş "pro" ya da "düşünen" modellere kaymak bir partiyi dakikalarca bekletiyordu.
+    Kullanıcı ayarlardan bir model seçtiyse o model başta kalır; sık bozuk çeviri döndüren model sona alınır."""
+    from providers import GEMINI_TRANSLATION_DEFAULTS, gemini_quality_rank, gemini_poor_translator
+    lite = [name for name in list(order) + GEMINI_TRANSLATION_DEFAULTS if name and "lite" in name.lower()]
+    chosen = preferred and preferred != "auto" and not gemini_poor_translator(preferred)   # bozduğu ölçülen model başa geçmez
+    picked = ([preferred] if chosen else []) + sorted(dict.fromkeys(lite + ([preferred] if preferred not in ("", "auto")
+                                                                            else [])), key=gemini_quality_rank)
+    return translation_check.rank(list(dict.fromkeys(picked)))[:GEMINI_FAST_MODELS]
 
 
 def gemini_answer(res_data: dict, count: int) -> list[str] | None:

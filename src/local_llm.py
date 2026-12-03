@@ -15,6 +15,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -400,6 +401,24 @@ class LlamaServer:
 SERVER = LlamaServer()
 
 
+# Satır cümleyi bitirmiyorsa (noktalama yok) ve sonraki satır yeni bir konuşma / etiket değilse cümle sürüyordur
+_SENTENCE_END = re.compile(r"[.!?…。！？」』)）\]】\"'”’~♪:：]\s*$")
+_NEW_UTTERANCE = re.compile(r"^\s*(?:[【「『\[(（\"“'‘*\-–—•]|\\[A-Za-z]+\[|[^\s:：]{1,24}[:：])")
+
+
+def sentence_groups(lines: List[str]) -> List[List[str]]:
+    """Satırlar, birlikte çevrilecek gruplara: tek satır ya da birden çok satıra bölünmüş bir cümle."""
+    groups: List[List[str]] = []
+    for line in lines:
+        prev = groups[-1] if groups else None
+        if prev and prev[-1].strip() and line.strip() and not _SENTENCE_END.search(prev[-1]) \
+                and not _NEW_UTTERANCE.match(line):
+            prev.append(line)
+        else:
+            groups.append([line])
+    return groups
+
+
 def translate_one(model_id: str, text: str, source: str, target: str, temperature: float = 0.1,
                   timeout: float = 600, log: Callable[[str], None] = print) -> str:
     """Tek metin (TranslateGemma'da birden çok satır olabilir): modelin resmi istem biçimiyle."""
@@ -407,9 +426,19 @@ def translate_one(model_id: str, text: str, source: str, target: str, temperatur
     spec = BY_ID[model_id]
     budget = max(64, min(4096, int(len(text) * 1.5) + 64))
     if spec["family"] in ("milmmt", "hymt") and "\n" in text.strip():
-        # MiLMMT'nin istemi satır sonunda biter, Hy-MT2 satırları birleştirebiliyor (ölçüldü): satırlar ayrı çevrilir
-        return "\n".join(translate_one(model_id, line, source, target, temperature, timeout, log)
-                         if line.strip() else line for line in text.split("\n"))
+        # MiLMMT'nin istemi satır sonunda biter, Hy-MT2 satırları birleştirebiliyor (ölçüldü): satırlar ayrı çevrilir.
+        # Satırlara bölünmüş cümle ise birlikte çevrilir ve aynı sayıda satıra dengeli bölünür (mesaj kutuları)
+        import text_fit
+        out: List[str] = []
+        for group in sentence_groups(text.split("\n")):
+            if len(group) == 1:
+                out.append(translate_one(model_id, group[0], source, target, temperature, timeout, log)
+                           if group[0].strip() else group[0])
+                continue
+            joined = translate_one(model_id, " ".join(line.strip() for line in group), source, target,
+                                   temperature, timeout, log)
+            out += text_fit.split_even(joined, len(group))
+        return "\n".join(out)
     if spec["family"] == "milmmt":
         return SERVER.complete(model_id, milmmt_prompt(text, source, target), ["\n"], 0.0, budget, timeout, log)
     if spec["family"] == "hymt":

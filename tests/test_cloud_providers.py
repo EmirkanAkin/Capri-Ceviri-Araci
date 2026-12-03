@@ -106,7 +106,9 @@ def test_game_translation_through_an_openai_compatible_provider(tmp_path, monkey
     bridge._select_game(str(game))
     run_sync(bridge, "translate")
     data = json.loads((game / "www/data/Map001.json").read_text(encoding="utf-8"))
-    assert data["events"][1]["pages"][0]["list"][2]["parameters"][0] == "TR The king is waiting for you."
+    lines = data["events"][1]["pages"][0]["list"]
+    assert [lines[1]["parameters"][0], lines[2]["parameters"][0]] == \
+        ["TR Welcome to our village, traveler.", "The king is waiting for you."], "mesaj tek birim olarak çevrilir"
     post = next(r for r in _Fake.requests if r[0] == "POST")
     assert post[1] == "/deepseek/v1/chat/completions" and post[2]["Authorization"] == "Bearer good-key"
     assert post[3]["model"] == "deepseek-chat" and post[3]["response_format"] == {"type": "json_object"}

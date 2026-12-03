@@ -1,7 +1,61 @@
 # Capri — Değişim Günlüğü
 
 ## [Yayımlanmadı]
+### Çeviri kalitesi
+- **Çıktı denetimi.** Çevrilen her satır denetleniyor: kaynakta olmayan başka bir alfabe (Latin harfine benzeyen Kiril
+  harfleri dahil Kiril, Arapça, Korece…) ya da kaynak dilde kalmış bir cümle varsa satır başka bir modelle yeniden
+  çevriliyor; ikinci yanıt da bozuksa kabul edilmiyor. Model başına hata oranı tutuluyor, sık bozan model sona iniyor.
+- **Gemini modelleri kaliteye göre sıralanıyor.** Ölçümde uydurma / bozuk kelime üreten modeller (en yeni lite ve
+  `-latest` takma adı) sona alındı; yedeğe geçilen model artık listenin başına taşınmıyor. Seçilen model bunlardansa
+  önce kaliteli model kullanılıyor ve günlükte "Otomatik" öneriliyor. Artık sunulmayan 2.5-flash-lite varsayılanlardan
+  çıktı.
+- **Talimat yenilendi.** Türkçe yazım kuralları, uydurma kelime yasağı, özel adlara kesme işareti, konuşma dilinde
+  standart yazım ("oluyo", "bi'" değil "oluyor", "bir"), çok satırlı mesajı bütün olarak çevirme, konuşmacı
+  etiketlerinde rol adlarını çevirme.
+- **RPG Maker'da kaynak dil algılanıyor** (ayar "Otomatik" ise); önceden İngilizce varsayılıyordu.
+- **Önbellekteki bozuk çeviriler yenileniyor:** denetimden geçmeyen eski çeviriler yeniden çevriliyor. Sözlük ve nida
+  sonuçları da önbelleğe yazılıyor (süre tahmini çeviriden sonra "kalan 1" göstermiyor).
+- **Yerel modeller:** satır satır çeviren modellerde (MiLMMT, HY-MT) satırlara bölünmüş cümle birlikte çevrilip aynı
+  satır düzenine bölünüyor; etiket, köşeli başlık ve noktalı satırlar ayrı kalıyor.
+
+### RPG Maker
+- **Mesajlar tek birim.** MV / MZ'de bir mesajın satırları (101 + 401, kayan yazı 105 + 405), XP / VX / VX Ace'te mesaj
+  satırları birlikte çevriliyor; satırlara bölünmüş cümleler parça parça çevrilmiyor. Yazarken çeviri MV / MZ'de pencere
+  genişliğine göre satırlara ve gerekirse yeni sayfalara bölünüyor; satır sayısı değişemeyen XP / VX / VX Ace'te satırlara
+  dengeli dağıtılıyor. Eski satır satır önbellek kullanılmaya devam ediyor; diyaloglar bir kez bütün mesaj olarak
+  yeniden çevrileceği için o çeviride daha çok kota harcanır.
+- **Konuşmacı adları tutarlı.** Mesaj başındaki `\name[…]`, satır başı `\name[…]` ve "Ad:" etiket satırı ayrı
+  çevriliyor; aynı ad her yerde aynı.
+- **Pencere ölçüsü eklentilerden okunuyor.** Mesaj penceresinin genişliğini, yazı boyutunu ya da satır sayısını
+  değiştiren etkin eklentiler okunuyor. Denenen oyunda pencereden taşan satırı olan mesaj 1.152'den 221'e indi; kalanlar
+  orijinalde de aynı genişlikte ya da çevrilmemiş satırlar. Kaynağı pencereyi aşan mesaj, sayfa sayısı artmıyorsa yine
+  bölünüyor.
+- **MV eklenti komutlarında metin.** Metin taşıyan eklenti komutu artık oyunun bütün komutlarına bakılarak bulunuyor
+  (komut adı + metnin başladığı argüman bir kanal; değerlerin en az yarısı cümle olmalı). Sahne / poz komutları, çağrı
+  sözdizimi ve eklenti kodunda karşılaştırılan alt komutlar çevrilmiyor. "・" ile tek argümana birleştirilmiş metinler
+  bölünmeyen boşlukla yazılıyor; eklenti metni kesmeden okuyor.
+- **Oyunu bozan çeviriler önlendi.** Eklentinin `@type` ile bildirdiği seçenek / sayı / dosya / kimlik değerleri ve
+  eklenti kodunda karşılaştırılan değerler hiçbir zaman çevrilmiyor. Veri dosyalarında yalnızca okunan yerlere
+  yazılıyor; eski sürümlerin olay adı, eklenti seçeneği gibi yerlere yazdığı çeviriler özgününe döndürülüyor.
+
+### WOLF RPG
+- **Satır kaydırma.** WOLF metni kendisi kaydırmadığı için çeviri, aynı yerdeki kaynak metinlerin satır genişliğine
+  göre kelime sınırından kaydırılıyor; yedeği olmayan, önceden çevrilmiş oyunlarda da (çeviri belleğinden).
+  WOLF 2.x (Shift-JIS) dosyaları ı / ş / ğ harflerini taşıyamadığı için bunlar en yakın harfle yazılıyor.
+
+### Arayüz
+- **Tanıtım turu:** hedef öğe sonradan büyüdüğünde ya da sayfa geçişi bittiğinde vurgu çerçevesi öğeyi izliyor.
+
 ### Metin bulma
+- **Unity Addressables paketleri.** Sahneleri ve senaryoları `StreamingAssets/aa` paketlerinde tutan oyunlarda bu
+  paketler de taranıyor; betik türleri yanındaki monoscripts paketinden çözülüyor. Denenen Naninovel oyununda paketteki
+  6.637 senaryo satırı ilk kez çeviriye girdi. JSON kataloglu paketler yerinde yazılıyor (katalogdaki CRC denetimi
+  kapatılıyor); ikili katalog ya da çok büyük paket varsa bu metinler oyunda XUnity ile gösteriliyor (izin sorulur).
+- **Unity bileşenlerinde kimlik alanları çevrilmiyor.** Adı kimlik, yol, ses, animasyon ya da geliştirici notu
+  bildiren alanlar (eventKey, Path, lineHash, animations, reason…) okunur metin gibi görünse de alınmıyor; önceden kaynak
+  yolları çevrilebiliyordu.
+- **Süslü metin:** ". . . . ." ya da "-----" ile süslenmiş satırlar metin sayılıyor; `sfx/…` gibi kaynak yolları
+  sayılmıyor.
 - **Gözden kaçan metin, her motorda.** Analizde ve çeviri bitince oyunun dosyaları motordan bağımsız taranıyor
   (metin dosyaları, betikler, sıkıştırılmamış ikili veri); oyunda olup Capri'nin çeviriye almadığı kaynak dil
   cümleleri dosya dosya bildiriliyor. Motorun kendi dosyaları, kayıtlar, editör yedekleri, benioku / yama notları ve

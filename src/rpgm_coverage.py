@@ -12,7 +12,8 @@ from typing import Any, Iterator, List, Optional, Tuple
 
 import rpgm_scripts as rs
 import text_discovery as td
-from engine_rpgmaker import PROTECTED_RPGM, _plugin_lines, _walk_plugin_value, plugins_file
+import rpgm_plugin_meta
+from engine_rpgmaker import PROTECTED_RPGM, _plugin_lines, plugins_file
 
 _SKIP_KEYS = {"note", "meta", "@note", "formula", "script", "eval", "code", "image", "faceName", "characterName",
               "battlerName", "battleback1Name", "battleback2Name", "parallaxName", "title1Name", "title2Name", "name@"}
@@ -76,11 +77,20 @@ def found_strings(data_dir: Path) -> List[Tuple[str, str]]:
     plugins = plugins_file(data_dir)
     if plugins.is_file():
         _lines, entries = _plugin_lines(plugins.read_text(encoding="utf-8-sig", errors="replace"))
+        cat = rpgm_plugin_meta.catalog(data_dir)
         for _index, plugin in entries:
             if plugin.get("status", True):
-                where = f"js/plugins.js · {plugin.get('name', '')}"
-                _walk_plugin_value("", plugin["parameters"], lambda name, leaf: out.append((where, leaf))
-                                   if isinstance(leaf, str) else None)
+                name = str(plugin.get("name", ""))
+                where = f"js/plugins.js · {name}"
+
+                def visit(_key, leaf, spec, where=where):
+                    # Eklentinin seçenek / kimlik / sayı olarak bildirdiği ve kodda anahtar olan değerler metin değildir
+                    if isinstance(leaf, str) and leaf.strip() not in cat.blocked and not (
+                            spec and (leaf.strip() in spec.options or spec.base in rpgm_plugin_meta.NON_TEXT_TYPES)):
+                        out.append((where, leaf))
+                    return leaf
+                for param, value in plugin["parameters"].items():
+                    cat.walk(name, cat.param(name, str(param)), str(param), value, visit)
     for path in rs.enabled_plugins(data_dir):
         try:
             source = path.read_text(encoding="utf-8-sig")

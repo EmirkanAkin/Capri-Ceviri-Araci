@@ -78,7 +78,9 @@ def sentence_score(text: str, lang: str = "en", protect: Optional[Pattern[str]] 
         cjk = len(_CJK.findall(t))
         return 0.0 if cjk < 2 else min(1.0, 0.4 + cjk / 10)
     letters = sum(ch.isalpha() for ch in t)
-    if letters < 2 or letters / len(t) < 0.45:
+    # Oran boşluksuz ve tekrarlı işaretler teke indirilerek ölçülür: ". . . . ." ya da "-----" süslü metni elemesin
+    dense = re.sub(r"([^\w\s])(?:\s*\1)+", r"\1", re.sub(r"\s+", "", t)) if letters >= 2 else t
+    if letters < 2 or letters / max(1, len(dense)) < 0.45:
         return 0.0
     if _CJK.search(t) and len(_CJK.findall(t)) > letters / 3:
         return 0.0                                         # Japonca satır: İngilizce kaynak için metin değil
@@ -88,6 +90,8 @@ def sentence_score(text: str, lang: str = "en", protect: Optional[Pattern[str]] 
         return 0.0                                         # isOpen, MAX_HP, item_3
     if " " not in t and re.search(r"[_\-/]\w", t) and not re.search(r"[.!?…]$", t):
         return 0.0                                         # FIG_Npc-Stone_01a, ui/menu-bg
+    if re.match(r"[a-z][\w\-]*/\S", t):
+        return 0.0                                         # sfx/[pool] impact, voice/girl 01: kaynak yolu
     words = _WORD.findall(t)
     if not words:
         return 0.0

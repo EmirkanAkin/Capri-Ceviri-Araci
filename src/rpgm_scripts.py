@@ -233,6 +233,7 @@ def _game_file_stems(data_dir: Path) -> Set[str]:
 class Plan:
     files: Dict[Path, List[Site]] = field(default_factory=dict)     # dosya → çevrilecek yerler
     scans: Dict[Path, Scan] = field(default_factory=dict)
+    blocked: Set[str] = field(default_factory=set)                  # kodda anahtar / karşılaştırma + oyun dosya adları
 
 
 _PLAN_CACHE: Dict[str, Tuple[tuple, "Plan"]] = {}
@@ -274,6 +275,7 @@ def _plan(data_dir: Path, files: List[Path], lang: str) -> Plan:
             continue
         result.scans[path] = scan(source)
         blocked |= result.scans[path].blocked
+    result.blocked = blocked
     stats = td.decide_channels(((s.channel, s.text) for sc in result.scans.values() for s in sc.sites
                                 if s.channel[:1] == ("key",)), lang, PROTECTED_RPGM, blocked)
     accepted = {key for key, st in stats.items() if st.accepted}

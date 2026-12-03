@@ -2201,12 +2201,29 @@ function endTour() {
   const name = S.tourName || "intro";
   const flag = TOURS[name].flag;
   S.tour = null;
+  watchTour(null);
   stopMascotLife();
   const el = $("#tour");
   if (el) el.remove();
   if (flag) { if (!S.settings[flag]) updateSettings({ [flag]: true }); return; }
   const seen = S.settings.tours_seen || [];          // sayfa turu: bir daha kendiliğinden açılmaz
   if (!seen.includes(name)) updateSettings({ tours_seen: [...seen, name] });
+}
+
+/* Hedef ya da sayfası sonradan büyürse / kayarsa (eşzamansız yüklenen liste, sayfa geçiş animasyonu) çerçeve izler */
+function watchTour(target) {
+  if (S.tourObs) S.tourObs.disconnect();
+  clearTimeout(S.tourSettle);
+  S.tourObs = null;
+  if (!target) return;
+  const follow = () => { if (S.tour != null) requestAnimationFrame(() => renderTour(true)); };
+  if (window.ResizeObserver) {
+    S.tourObs = new ResizeObserver(follow);
+    S.tourObs.observe(target);
+    const page = target.closest(".page");
+    if (page) S.tourObs.observe(page);
+  }
+  S.tourSettle = setTimeout(follow, 260);              // sayfa geçişi (.page fade) bitince son konum
 }
 
 function tourTarget(selector) {
@@ -2229,6 +2246,7 @@ function renderTour(follow = false) {   // follow: kaydırma/boyut değişimi; y
       ${S.tour ? `<button class="btn" data-tour="back">Geri</button>` : ""}
       <button class="btn lime" data-tour="next">${last ? (S.tourName === "intro" ? "Başla" : "Anladım") : "İleri"}</button></div>`;
   if (!follow) { card.classList.remove("in"); void card.offsetWidth; card.classList.add("in"); card.querySelector('[data-tour="next"]').focus({ preventScroll: true }); }
+  if (!follow) watchTour(target);
   if (!target) {
     spot.style.display = "none";
     box.classList.add("center");

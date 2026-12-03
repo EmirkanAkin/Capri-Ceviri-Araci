@@ -79,7 +79,7 @@ def test_rpgmaker_end_to_end_with_openai(tmp_path, monkeypatch, fake_cloud):
     monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(openai_key="k"))
     bridge._select_game(str(game))
     run_sync(bridge, "translate")
-    assert map_lines(game)[2]["parameters"][0] == "TR The king is waiting for you."
+    assert map_lines(game)[1]["parameters"][0] == "TR Welcome to our village, traveler."
 
 
 def test_cancel_keeps_progress_and_marks_paused(tmp_path, monkeypatch, fake_cloud):
@@ -141,15 +141,15 @@ def test_editor_save_and_apply_rpgmaker(tmp_path, monkeypatch, fake_ollama):
     monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(ollama_host=fake_ollama))
     bridge._select_game(str(game))
     run_sync(bridge, "translate")
-    src = "The king is waiting for you."
+    src = "Welcome to our village, traveler.\nThe king is waiting for you."
     data = bridge.editor_load("ollama", query="king")
-    assert data["total"] == 1 and data["items"][0]["tr"] == f"TR({src})"
-    assert not bridge.editor_save("ollama", {src: "Kral bekliyor {0}"})["ok"], "fazla etiket reddedilmeli"
-    assert bridge.editor_save("ollama", {src: "Kral seni bekliyor."})["ok"]
+    assert data["total"] == 1 and data["items"][0]["src"] == src, "mesaj editörde tek birim"
+    assert not bridge.editor_save("ollama", {src: "Hoş geldin.\nKral bekliyor {0}"})["ok"], "fazla etiket reddedilmeli"
+    assert bridge.editor_save("ollama", {src: "Köyümüze hoş geldin, yolcu.\nKral seni bekliyor."})["ok"]
     run_sync(bridge, "editor_apply", "ollama")
     lines = map_lines(game)
+    assert lines[1]["parameters"][0] == "Köyümüze hoş geldin, yolcu."
     assert lines[2]["parameters"][0] == "Kral seni bekliyor."
-    assert lines[1]["parameters"][0] == "TR(Welcome to our village, traveler.)"
 
 
 def test_review_report_lists_failed_lines(tmp_path, monkeypatch):

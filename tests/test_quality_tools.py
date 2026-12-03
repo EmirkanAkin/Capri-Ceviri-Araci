@@ -31,19 +31,19 @@ def test_editor_fixes_are_reused_in_another_game(tmp_path, monkeypatch, fake_oll
     first = make_rpgmaker_game(tmp_path / "first")
     bridge._select_game(str(first))
     run_sync(bridge, "translate")
-    src = "The king is waiting for you."
-    assert bridge.editor_save("ollama", {src: "Kral seni bekliyor."})["ok"]
-    assert json.loads(bridge._fixes_file().read_text(encoding="utf-8")) == {src: "Kral seni bekliyor."}
+    src, fix = "Welcome to our village, traveler.\nThe king is waiting for you.", "Köyümüze hoş geldin, yolcu.\nKral seni bekliyor."
+    assert bridge.editor_save("ollama", {src: fix})["ok"]
+    assert json.loads(bridge._fixes_file().read_text(encoding="utf-8")) == {src: fix}
     # Kaydedilen ama değişmeyen satır düzeltme sayılmaz
-    bridge.editor_save("ollama", {"Welcome to our village, traveler.": "TR(Welcome to our village, traveler.)"})
+    bridge.editor_save("ollama", {"Demo Quest": "TR(Demo Quest)"})
     assert len(json.loads(bridge._fixes_file().read_text(encoding="utf-8"))) == 1
 
     second = make_rpgmaker_game(tmp_path / "second")      # aynı cümleler: serinin devamı gibi
     bridge._select_game(str(second))
     run_sync(bridge, "translate")
     cache = json.loads(bridge._cache_path().read_text(encoding="utf-8"))
-    assert cache[src] == "Kral seni bekliyor.", "elle düzeltilen hâl makine çevirisinin yerine geçer"
-    assert cache["Welcome to our village, traveler."] == "TR(Welcome to our village, traveler.)"
+    assert cache[src] == fix, "elle düzeltilen hâl makine çevirisinin yerine geçer"
+    assert cache["Demo Quest"] == "TR(Demo Quest)"
 
 
 def test_fixes_respect_the_memory_setting_and_existing_lines(tmp_path, monkeypatch):
@@ -132,11 +132,15 @@ def test_rpgmaker_message_width_reads_mz_system_and_mv_plugin(tmp_path):
 
 
 def test_rpgmaker_overflow_is_flagged_only_when_the_translation_breaks_the_box(tmp_path, monkeypatch):
-    from engine_rpgmaker import detect_rpgmaker_game, extract_texts_mv_mz
-    long_ok = "x" * 40                                         # orijinal yüzlü kutuya da sığıyor (43)
-    root = _mv_game(tmp_path / "g", ["Short line.", long_ok, "y" * 60, r"<WordWrap>" + "z" * 50], face="Actor1")
+    from engine_rpgmaker import ExtractedText, detect_rpgmaker_game, extract_texts_mv_mz
+    root = _mv_game(tmp_path / "g", ["Short line.", "x" * 40], face="Actor1")
     info = detect_rpgmaker_game(root)
-    limits = text_fit.rpgm_limits(extract_texts_mv_mz(info.data_dir, log=lambda s: None), info.data_dir, "mv")
+    texts = extract_texts_mv_mz(info.data_dir, log=lambda s: None)
+    assert text_fit.rpgm_limits(texts, info.data_dir, "mv") == {}, "mesajlar yazarken pencereye göre düzenlenir"
+    long_ok = "x" * 40                                         # orijinal yüzlü kutuya da sığıyor (43)
+    lines = [ExtractedText(root, f"s{i}", t, "dialogue", face=True)
+             for i, t in enumerate(["Short line.", long_ok, "y" * 60, r"<WordWrap>" + "z" * 50])]
+    limits = text_fit.rpgm_limits(lines + texts, info.data_dir, "mv")
     assert limits[long_ok] == 43, "yüz görseli olan mesaj daha dar"
     assert all("<WordWrap>" not in k for k in limits), "kaydırma eklentisi kullanan satır denetlenmez"
     cache = {"Short line.": "Kısa satır.", long_ok: "ü" * 70, "y" * 60: "ç" * 80}
@@ -168,6 +172,7 @@ def test_editor_shows_why_and_fixes_flagged_lines_with_a_chat_model(tmp_path, mo
     bridge = make_bridge(tmp_path, monkeypatch, model="gemini")
     bridge._select_game(str(root))
     run_sync(bridge, "analyze")
+    bridge._save_fit(bridge._game, {long_src: 43})        # yeniden düzenlenemeyen satır (ör. betik içindeki metin)
     bridge.project_glossary_save([["Elena", "Elena"]])
     app_modern._write_json(bridge._cache_path(), {
         "Talk to Elena now.": "Şimdi Helen ile konuş.", long_src: "Kapıda seni bekleyeceğim " + "ve " * 20 + "işte.",
@@ -229,6 +234,8 @@ def test_overflow_after_translation_goes_to_the_review_list(tmp_path, monkeypatc
     bridge._select_game(str(root))
     run_sync(bridge, "analyze")
     app_modern._write_json(bridge._cache_path(), {long_src: "x" * 60})
+    assert bridge._overflow_after_translate(bridge._game) == [], "mesaj yazarken pencereye göre bölünür"
+    bridge._save_fit(bridge._game, {long_src: 43})        # yeniden düzenlenemeyen satır (ör. betik içindeki metin)
     assert bridge._overflow_after_translate(bridge._game) == [long_src]
     assert any(e == "notify" and "sığmayabilir" in p["title"] for e, p in bridge._ui.events)
 
@@ -301,7 +308,7 @@ def test_cloud_prompt_tells_who_speaks(tmp_path, monkeypatch):
     bridge._select_game(str(game))
     run_sync(bridge, "translate")
     items, system = seen[0]
-    index = items.index("Welcome to our village, traveler.")
+    index = items.index("Welcome to our village, traveler.\nThe king is waiting for you.")
     assert f"{index}: Guard" in system
     assert "Guard" not in json.loads((game / "www/data/Map001.json").read_text(encoding="utf-8"))["events"][1]["pages"][0]["list"][1]["parameters"][0]
 

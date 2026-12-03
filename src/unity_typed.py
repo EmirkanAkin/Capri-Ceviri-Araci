@@ -624,6 +624,21 @@ def _strings(node: Any, path: List[Any]):
             yield from _strings(value, path + [index])
 
 
+# Alan adının son sözcüğü bunlardan biriyse değer bir kimlik, yol ya da geliştirici notudur (eventKey, lineHash,
+# clipPath, reason): okunur metin gibi görünse de çevrilmez
+_ID_WORDS = {"key", "id", "guid", "hash", "path", "url", "event", "sfx", "sound", "audio", "clip", "anim",
+             "animation", "tag", "layer", "scene", "prefab", "asset", "file", "filename", "sprite", "texture",
+             "material", "shader", "method", "callback", "symbol", "code", "reason", "comment", "note", "icon",
+             "image", "spot", "variable", "expression", "condition"}
+
+
+def _id_field(path: List[Any]) -> bool:
+    name = next((p for p in reversed(path) if isinstance(p, str)), "")
+    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", name)
+    last = words[-1].lower() if words else ""
+    return last in _ID_WORDS or (last.endswith("s") and last[:-1] in _ID_WORDS)      # animations, clipPaths
+
+
 def _channel(cls: str, path: List[Any]) -> tuple:
     """Kanal: bileşen sınıfı + alan yolu (dizi sıraları *): ör. ("DialogueData", "lines/*/text")."""
     return ("comp", cls, "/".join("*" if isinstance(p, int) else str(p) for p in path))
@@ -631,14 +646,100 @@ def _channel(cls: str, path: List[Any]) -> tuple:
 
 # ─── Çıkarma ve yazma ─────────────────────────────────────────────────────────
 def containers(info: Any) -> List[Path]:
-    """Tip bilgisiyle taranacak dosyalar: tek paket (data.unity3d) ya da sahne ve paylaşılan varlık dosyaları."""
+    """Tip bilgisiyle taranacak dosyalar: tek paket (data.unity3d) ya da sahne ve paylaşılan varlık dosyaları; ayrıca
+    Addressables yerel paketleri."""
     data_dir = Path(info.data_dir)
     bundle = data_dir / "data.unity3d"
     if bundle.is_file():
-        return [bundle]
+        return [bundle] + addressable_bundles(info)
     files = [data_dir / "resources.assets", *sorted(data_dir.glob("sharedassets*.assets")),
              *sorted(p for p in data_dir.glob("level*") if p.suffix in ("", ".assets") and p.is_file())]
-    return [p for p in files if p.is_file()]
+    return [p for p in files if p.is_file()] + addressable_bundles(info)
+
+
+# Addressables yerel paketleri: sahneler, senaryolar ve tablolar çoğu yeni oyunda buradadır. Unity Localization
+# tabloları ayrı okunur (unity_localization); yalnızca betik / gölgelendirici / yerleşik varlık taşıyanlar ve çok büyük
+# (doku / ses) paketler taranmaz.
+_SKIP_BUNDLE = re.compile(r"localization|monoscripts|unitybuiltin|shader", re.I)
+MAX_SCAN = 4 << 30          # taranacak en büyük paket
+MAX_REWRITE = 1 << 30       # yerinde yeniden paketlenecek en büyük paket (bellek ve süre)
+
+
+def addressable_bundles(info: Any) -> List[Path]:
+    base = Path(getattr(info, "streaming_assets_dir", "") or "") / "aa"
+    if not base.is_dir():
+        return []
+    return sorted(p for p in base.rglob("*.bundle")
+                  if not _SKIP_BUNDLE.search(p.name) and p.is_file() and p.stat().st_size <= MAX_SCAN)
+
+
+def rewritable(info: Any, container: str) -> bool:
+    """Kapsayıcı yerinde yazılabilir mi. Addressables paketi ancak katalog JSON ise (CRC denetimi kapatılabilir) ve
+    paket çok büyük değilse; yoksa metinleri oyunda çalışma anında (XUnity) gösterilir."""
+    if not is_addressable(container):
+        return True
+    import unity_localization
+
+    path = Path(info.data_dir) / container
+    catalog = unity_localization.catalog_path(info)
+    if not path.is_file() or path.stat().st_size > MAX_REWRITE or catalog is None:
+        return False
+    try:
+        _text, found = unity_localization.zero_crcs(catalog.read_text(encoding="utf-8"), [path.stem.lower()])
+    except (OSError, ValueError):
+        return False
+    return bool(found)
+
+
+def runtime_only(info: Any, items: Iterable[Any]) -> List[Any]:
+    """Dosyaya yazılamayan (yalnızca oyunda XUnity ile gösterilebilecek) metinler."""
+    decided: Dict[str, bool] = {}
+    out = []
+    for item in items:
+        if item.format_type == FORMAT and is_addressable(item.source_file):
+            if item.source_file not in decided:
+                decided[item.source_file] = rewritable(info, item.source_file)
+            if not decided[item.source_file]:
+                out.append(item)
+    return out
+
+
+def container_name(info: Any, path: Path) -> str:
+    """Kapsayıcının oyunun veri klasörüne göre yolu (yazmada data_dir / ad): ana dosyalarda yalnızca adıdır."""
+    try:
+        return Path(path).relative_to(Path(info.data_dir)).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
+def is_addressable(container: str) -> bool:
+    return container.replace("\\", "/").lower().startswith("streamingassets/aa/")
+
+
+def open_container(info: Any, container: str, data: Optional[bytes] = None) -> Any:
+    """Kapsayıcıyı açar (data verilirse bellekten: dosya kilitlenmez). Addressables içerik paketlerinin betik türleri
+    (MonoScript) aynı klasördeki *_monoscripts_*.bundle paketindedir; o da yüklenmezse hiçbir bileşenin sınıfı
+    (ör. Naninovel Script) bilinemez. Kaydetmede env.file yine içerik paketidir."""
+    import UnityPy
+
+    path = Path(info.data_dir) / container
+    env = UnityPy.load(data if data is not None else str(path))
+    if is_addressable(container):
+        for companion in sorted(path.parent.glob("*monoscripts*.bundle")):
+            if companion != path:
+                env.load_file(companion.read_bytes(), name=companion.name)
+    return env
+
+
+def backup_files(info: Any, items: Iterable[Any]) -> List[Path]:
+    """Yazmanın değiştireceği ek dosyalar: Addressables paketine yazılacaksa katalog (CRC kaydı)."""
+    import unity_localization
+
+    containers = {i.source_file for i in items if i.format_type == FORMAT and is_addressable(i.source_file)}
+    if any(rewritable(info, c) for c in containers):
+        catalog = unity_localization.catalog_path(info)
+        return [catalog] if catalog else []
+    return []
 
 
 @dataclass
@@ -656,7 +757,6 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
     """Bileşen metinlerini UnityTextItem olarak çıkarır (format_type='typed', key_id = JSON ağaç yolu).
     handled: başka okuyucuların (I2, Utage) işlediği (dosya, nesne) çiftleri; genel taramada atlanır."""
     import text_discovery as td
-    import UnityPy
     from engine_unity import UnityTextItem
 
     import unity_naninovel
@@ -670,10 +770,11 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
     # açılınca managed text belgelerinden doldurulur. Bu yüzden alınmaz, gerçek metin senaryolardan okunur.
     naninovel = unity_naninovel.is_naninovel(info)
     for path in containers(info):
+        container = container_name(info, path)
         try:
-            env = UnityPy.load(str(path))
+            env = open_container(info, container)
         except Exception as error:
-            log(f"{path.name} açılamadı: {error}")
+            log(f"{container} açılamadı: {error}")
             continue
         if not attach_generator(env, info, log):
             break
@@ -694,19 +795,19 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
                         log(f"İsim tablosu: {getattr(data, 'm_Name', '')} — kişi adları çevrilmez")
                         continue
                     for number, attr, value in cells:
-                        items.append(UnityTextItem(path.name, _item_key("xml", obj.assets_file.name, obj.path_id),
+                        items.append(UnityTextItem(container, _item_key("xml", obj.assets_file.name, obj.path_id),
                                                    number, attr, value, FORMAT))
                     if cells:
                         counts["xml"] += len(cells)
                         log(f"Çok dilli tablo: {getattr(data, 'm_Name', '')} — {len(cells)} metin")
                         continue
-                    if (path.name, obj.path_id) in handled or "localization document" in script[:300]:
+                    if (container, obj.path_id) in handled or "localization document" in script[:300]:
                         continue
                     rows = csv_language_cells(script, source)
                     if rows and names_table(getattr(data, "m_Name", ""), [r[2] for r in rows]):
                         continue
                     for number, column, value in rows:
-                        items.append(UnityTextItem(path.name, _item_key("csv", obj.assets_file.name, obj.path_id),
+                        items.append(UnityTextItem(container, _item_key("csv", obj.assets_file.name, obj.path_id),
                                                    number, column, value, FORMAT))
                     counts["csv"] += len(rows)
                     continue
@@ -714,16 +815,16 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
                     continue
                 cls = script_class(obj)
                 if cls not in PLAYMAKER_CLASSES and cls not in TEXT_CLASSES and cls not in FONT_CLASSES:
-                    if (path.name, obj.path_id) in handled or (naninovel and cls == "Script"):
+                    if (container, obj.path_id) in handled or (naninovel and cls == "Script"):
                         continue
                     try:
                         tree = obj.read_typetree()
                     except Exception:
                         continue
                     found = [(p, v) for p, v in _strings(tree, []) if p and p[0] not in ("m_Name", "m_Script")
-                             and td.sentence_score(v, source) >= td.LABEL]
+                             and not _id_field(p) and td.sentence_score(v, source) >= td.LABEL]
                     if found and read_exact(obj) is not None:   # yalnız birebir geri yazılabilen bileşen
-                        candidates += [(path.name, obj.assets_file.name, obj.path_id, p, v, _channel(cls, p))
+                        candidates += [(container, obj.assets_file.name, obj.path_id, p, v, _channel(cls, p))
                                        for p, v in found]
                     continue
                 exact = read_exact(obj)
@@ -741,7 +842,7 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
                             used_fonts.append(font)
                     value = tree.get(field) or ""
                     if is_display_text(value) and not naninovel:
-                        items.append(UnityTextItem(path.name, _item_key("ui", obj.assets_file.name, obj.path_id),
+                        items.append(UnityTextItem(container, _item_key("ui", obj.assets_file.name, obj.path_id),
                                                    len(items), json.dumps([field]), value, FORMAT))
                         counts["ui"] += 1
                 elif cls == "TMP_FontAsset":
@@ -750,15 +851,15 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
                     settings = (obj, tree)
             except Exception as error:
                 skipped += 1
-                log(f"{path.name} #{obj.path_id} atlandı: {error}")
+                log(f"{container} #{obj.path_id} atlandı: {error}")
         numbers = learn_language_numbers(get_path(t, list(p)) for _o, p, t in fsm_trees)
         for obj, prefix, tree in fsm_trees:
             for tree_path, value in fsm_texts(tree, prefix, numbers, source):
-                items.append(UnityTextItem(path.name, _item_key("fsm", obj.assets_file.name, obj.path_id),
+                items.append(UnityTextItem(container, _item_key("fsm", obj.assets_file.name, obj.path_id),
                                            len(items), json.dumps(tree_path), value, FORMAT))
                 counts["fsm"] += 1
         if naninovel:
-            nani_items, nani_counts = unity_naninovel.scan(env, path.name, log)
+            nani_items, nani_counts = unity_naninovel.scan(env, container, log)
             items.extend(nani_items)
             for name, value in nani_counts.items():
                 if value:
@@ -766,7 +867,7 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
         if used_fonts:
             tmp_glyphs = tmp_effective_glyphs(objects, fonts, settings, used_fonts)
         if skipped:
-            log(f"{path.name}: {skipped} bileşen tip bilgisiyle birebir okunamadığı için dokunulmadan bırakıldı")
+            log(f"{container}: {skipped} bileşen tip bilgisiyle birebir okunamadığı için dokunulmadan bırakıldı")
         del env, objects
         gc.collect()
     # Genel bileşen kanalları: bütün oyun üzerinden karar (değerlerinin çoğu okunacak metin olan alanlar)
@@ -798,8 +899,6 @@ def _match_case(original: str, name: str) -> str:
 def write(info: Any, translations: Dict[str, str], items: List[Any], log: LogFn = print,
           target: str = "tr", replace_file: Optional[Callable[[Path, bytes], None]] = None) -> int:
     """Çevirileri bileşenlere yazar. Her dosya bellekte değiştirilir, kaydedilen paket yeniden okunup doğrulanır."""
-    import UnityPy
-
     by_container: Dict[str, List[Any]] = defaultdict(list)
     for item in items:
         if item.format_type == FORMAT:
@@ -810,11 +909,15 @@ def write(info: Any, translations: Dict[str, str], items: List[Any], log: LogFn 
         path = Path(info.data_dir) / container
         if not path.is_file():
             continue
+        if is_addressable(container) and not rewritable(info, container):
+            log(f"{path.name}: paket yerinde yazılamıyor (ikili katalog ya da çok büyük); "
+                f"{len(container_items)} metin oyunda XUnity ile gösterilir")
+            continue
         by_object: Dict[Tuple[str, int], List[Any]] = defaultdict(list)
         for item in container_items:
             kind, file_name, path_id = item.asset_name.split(":", 2)
             by_object[(file_name, int(path_id))].append(item)
-        env = UnityPy.load(path.read_bytes())   # bellekten: dosya açık kalırsa Windows yerine yazmaya izin vermez
+        env = open_container(info, container, path.read_bytes())   # bellekten: açık dosyayı Windows yerine yazdırmaz
         # Bellekten açılan dosyanın bağlı olduğu dosyalar (globalgamemanagers.assets…) o anki çalışma klasöründe
         # aranırdı; oyunun klasörü gösterilmezse betik türleri çözülemez ve hiçbir senaryo yazılamaz
         env.path = str(Path(info.data_dir))
@@ -928,9 +1031,27 @@ def write(info: Any, translations: Dict[str, str], items: List[Any], log: LogFn 
         gc.collect()
         if not _verify(data_bytes, info, expected, container, str(Path(info.data_dir))):
             raise RuntimeError(f"{container}: kaydedilen paket doğrulanamadı; oyun dosyası değiştirilmedi")
+        if is_addressable(container):
+            # Önce katalog: CRC denetimi kapalı ama paket eski kalırsa zararsız; tersi oyunu açılmaz yapar
+            _disable_crc(info, path, log)
         (replace_file or _write_file)(path, data_bytes)
         log(f"Kaydedildi: {container} ({len(data_bytes) / 1048576:.0f} MB)")
     return written
+
+
+def _disable_crc(info: Any, bundle: Path, log: LogFn) -> None:
+    """Addressables kataloğunda paketin CRC değerini 0 yapar (değişen paket yüklenirken reddedilmesin)."""
+    import unity_localization
+    from fileio import atomic_write
+
+    catalog = unity_localization.catalog_path(info)
+    text = catalog.read_text(encoding="utf-8")
+    new, found = unity_localization.zero_crcs(text, [bundle.stem.lower()])
+    if not found:
+        raise RuntimeError(f"{bundle.name}: Addressables kataloğunda kaydı yok; oyun dosyası değiştirilmedi")
+    if new != text:
+        atomic_write(catalog, new.encode("utf-8"))
+        log(f"{bundle.name}: katalogdaki CRC denetimi kapatıldı")
 
 
 def _file_name(env: Any, obj: Any, container: str) -> str:
@@ -944,10 +1065,8 @@ def _file_name(env: Any, obj: Any, container: str) -> str:
 def _verify(data: bytes, info: Any, expected: Dict[Tuple[str, int], List[Tuple[Any, str]]], container: str = "",
             folder: str = "") -> bool:
     """Yeni paket açılıyor ve değişen her alan yazılan değeri taşıyor mu."""
-    import UnityPy
-
     try:
-        env = UnityPy.load(data)
+        env = open_container(info, container, data)
         if folder:
             env.path = folder
         if not attach_generator(env, info, lambda _m: None):

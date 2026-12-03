@@ -166,7 +166,8 @@ def test_cached_untranslated_chinese_lines_are_retried(tmp_path, monkeypatch):
     game = make_mz_game(tmp_path / "game")
     data = game / "data" / "CommonEvents.json"
     common = json.loads(data.read_text(encoding="utf-8"))
-    common[1]["list"].insert(1, {"code": 401, "indent": 0, "parameters": ["\\pop<1> 哇!"]})
+    common[1]["list"][:0] = [{"code": 101, "indent": 0, "parameters": ["", 0, 0, 2, ""]},
+                             {"code": 401, "indent": 0, "parameters": ["\\pop<1> 哇!"]}]
     data.write_text(json.dumps(common), encoding="utf-8")
     bridge = make_bridge(tmp_path, monkeypatch, model="gemini")
     bridge._select_game(str(game))

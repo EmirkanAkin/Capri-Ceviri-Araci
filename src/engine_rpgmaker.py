@@ -4,6 +4,7 @@ Capri — RPG Maker oyunları
 MV / MZ: `data/*.json` (diyalog, seçenekler, veritabanı, terimler) ve `js/plugins.js` arayüz metinleri.
 XP / VX / VX Ace: Ruby Marshal veri dosyaları (rgss_marshal) ve şifreli arşivler (rgss_archive).
 """
+import copy
 import json
 import re
 from dataclasses import dataclass
@@ -11,7 +12,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from fileio import atomic_write
 import rgss_scripts
-from rpgm_scripts import replace_literals, script_literals, script_param
+from rpgm_scripts import replace_literals, script_literals
+import rpgm_plugin_meta
+import rpgm_slots
+import text_fit
 
 # engine_common modülünden gerekli içe aktarımlar
 from engine_common import (
@@ -49,41 +53,66 @@ RPGM_EXTRA_INSTRUCTION = (
 )
 
 
-def split_speaker(text: str) -> tuple:
-    """(ad, satır gövdesi); satır başında çevrilebilir bir \\name[...] yoksa (None, metin)."""
-    m = RPGM_SPEAKER.match(text)
+# Ad kutusu kullanmayan oyunlarda konuşmacı mesajın ilk satırına yazılır ("Emma:" ve alt satırda konuşma): ad da
+# ayrı birimdir; böylece her mesajda aynı çevrilir ve sözlükteki karşılığı (ya da "adı koru" kuralı) uygulanır.
+_LABEL_LINE = re.compile(r"^([ \t]*)([^\r\n:：\\<>\[\]{}]{1,24}?)([ \t]*[:：][ \t]*\r?\n)(.*)$", re.DOTALL)
+
+
+def _speaker_parts(text: str):
+    """(önek, ad, ayraç, gövde): satır başındaki \\name[ad] ya da tek başına "Ad:" satırı; yoksa None."""
+    m = RPGM_SPEAKER.match(text) or _LABEL_LINE.match(text)
     if not m or not re.search(r"[^\W\d_]", m.group(2)):
-        return None, text
-    return m.group(2), m.group(4)
+        return None
+    if m.re is _LABEL_LINE and (len(m.group(2).split()) > 3 or not m.group(4).strip()):
+        return None                              # cümle ya da tek başına başlık: konuşmacı etiketi değil
+    return m.group(1), m.group(2), m.group(3), m.group(4)
+
+
+def split_speaker(text: str) -> tuple:
+    """(ad, gövde); mesaj çevrilebilir bir konuşmacı adıyla (\\name[...] ya da "Ad:" satırı) başlamıyorsa (None, metin)."""
+    parts = _speaker_parts(text)
+    return (parts[1], parts[3]) if parts else (None, text)
+
+
+# Mesajın sonraki satırlarının başındaki konuşmacı adları: gövdede kod olarak korunur, ad ayrıca çevrilip yerine konur
+_LINE_SPEAKER = re.compile(r"^(\s*\\name\[)([^\]\\\r\n]+)(\])", re.IGNORECASE | re.MULTILINE)
+
+
+def _line_speakers(body: str) -> List[str]:
+    return [m.group(2) for m in _LINE_SPEAKER.finditer(body) if re.search(r"[^\W\d_]", m.group(2))]
+
+
+def _speaker_name(name: str, translations: Dict[str, str]) -> str:
+    return re.sub(r"[\]\\\r\n]", "", translations.get(name) or name).strip() or name
 
 
 def speaker_sources(texts: List[str]) -> List[str]:
-    """Çevirmene gidecek benzersiz metinler: konuşmacı adı ile satır gövdesi ayrı öğelerdir."""
+    """Çevirmene gidecek benzersiz metinler: konuşmacı adları ile mesaj gövdesi ayrı öğelerdir."""
     out: List[str] = []
     for text in texts:
         name, body = split_speaker(text)
-        if name is None:
-            out.append(text)
-            continue
-        out.append(name)
+        out += ([name] if name is not None else []) + _line_speakers(body)
         if body.strip():
             out.append(body)
     return list(dict.fromkeys(out))
 
 
 def join_speaker(texts: List[str], translations: Dict[str, str]) -> Dict[str, str]:
-    """speaker_sources ile ayrılan çevirileri asıl satırlara geri birleştirir: {asıl satır: çeviri}."""
+    """speaker_sources ile ayrılan çevirileri asıl metinlere geri birleştirir: {asıl metin: çeviri}."""
     result: Dict[str, str] = {}
     for text in texts:
         name, body = split_speaker(text)
         if name is None:
-            if text in translations:
-                result[text] = translations[text]
-            continue
-        m = RPGM_SPEAKER.match(text)
-        new_name = re.sub(r"[\]\\\r\n]", "", translations.get(name) or name).strip() or name
-        new_body = (translations.get(body) or body) if body.strip() else body
-        result[text] = f"{m.group(1)}{new_name}{m.group(3)}{new_body}"
+            if text not in translations:
+                continue
+            joined = translations[text]
+        else:
+            prefix, _name, sep, _body = _speaker_parts(text)
+            new_body = (translations.get(body) or body) if body.strip() else body
+            joined = f"{prefix}{_speaker_name(name, translations)}{sep}{new_body}"
+        if _line_speakers(body):
+            joined = _LINE_SPEAKER.sub(lambda s: s.group(1) + _speaker_name(s.group(2), translations) + s.group(3), joined)
+        result[text] = joined
     return result
 
 
@@ -203,135 +232,57 @@ class ExtractedText:
     context: str
     speaker: str = ""
     face: bool = False      # 401: mesajda yüz görseli var (satır daha dar)
+    laid_out: bool = False  # mesaj: yazarken pencereye göre satırlara bölünür (taşma denetimi gerekmez)
 
-def _command_texts(json_file: Path, commands: Any, base: str) -> List[ExtractedText]:
-    """Bir olay komut listesindeki oyuncunun gördüğü metinler: konuşma (401, 101 başlığındaki ad), kayan metin (405)
-    ve seçenekler (102). Haritalar, ortak olaylar (CommonEvents) ve savaş olayları (Troops) aynı biçimdedir."""
+
+def _plugin_arg_texts(slot, cat, json_file: Path) -> List[ExtractedText]:
+    """MZ eklenti komutu (357): argümanlar eklentinin bildirdiği türle (@command / @arg), yoksa ad / değer sezgisiyle."""
     found: List[ExtractedText] = []
-    if not isinstance(commands, list):
-        return found
-    speaker, face = "", False
-    for i, cmd in enumerate(commands):
-        if not isinstance(cmd, dict):
-            continue
-        code, params = cmd.get("code"), cmd.get("parameters") or []
-        if code == 101:
-            speaker = params[4] if len(params) > 4 and isinstance(params[4], str) else ""
-            face = bool(params and isinstance(params[0], str) and params[0].strip())
-        elif code in (401, 405) and params and isinstance(params[0], str) and params[0].strip():
-            found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[0]", params[0],
-                                       "dialogue" if code == 401 else "scroll", speaker if code == 401 else "",
-                                       face=code == 401 and face))
-        elif code == 102 and params and isinstance(params[0], list):
-            for c_idx, choice in enumerate(params[0]):
-                if isinstance(choice, str) and choice.strip():
-                    found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[0][{c_idx}]", choice, "choice"))
-        elif script_param(code, params) is not None:
-            # Betik satırındaki gösterilen metinler (ör. $gameVariables.setValue(5, "So, what next?"))
-            pi = script_param(code, params)
-            for k, site in enumerate(script_literals(params[pi])):
-                found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[{pi}]#{k}", site.text, "dialogue"))
-        elif code == 356 and params and isinstance(params[0], str):
-            parts = mv_command_text(params[0])
-            if parts:
-                found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[0]", parts[1], "plugin"))
-        elif code == 357 and len(params) > 3 and isinstance(params[3], dict):
-            # MZ eklenti komutu: argümanlar eklenti parametreleriyle aynı kurallarla (yalnızca metin olanlar)
-            for arg, value in params[3].items():
-                def visit(name, leaf, _arg=arg):
-                    if isinstance(leaf, str) and _plugin_value_is_text(name, leaf):
-                        found.append(ExtractedText(json_file, f"{base}.list[{i}].parameters[3].{_arg}", leaf, "plugin"))
-                    return leaf
-                _walk_plugin_value(str(arg), value, visit)
+    plugin, command = slot.plugin
+    for arg, value in slot.holder[slot.key].items():
+        def visit(name, leaf, spec, _arg=arg):
+            if isinstance(leaf, str) and cat.is_text(name, leaf, spec, _plugin_value_is_text):
+                found.append(ExtractedText(json_file, f"{slot.path}.{_arg}", leaf, "plugin"))
+            return leaf
+        cat.walk(plugin, cat.arg(plugin, command, str(arg)), str(arg), value, visit)
     return found
 
 
+def _slot_texts(json_file: Path, slot, cat, commands: Optional["MvCommands"] = None) -> List[ExtractedText]:
+    if slot.kind == "message":                  # mesajın satırları tek birim (cümleler satırlara bölünmüş olabilir)
+        text = rpgm_slots.message_text(slot)
+        return [ExtractedText(json_file, slot.path, text, slot.context, slot.speaker, face=slot.face,
+                              laid_out=True)] if text.strip() else []
+    value = slot.holder[slot.key]
+    if slot.kind == "script":
+        # Betik satırındaki gösterilen metinler (ör. $gameVariables.setValue(5, "So, what next?"))
+        return [ExtractedText(json_file, f"{slot.path}#{k}", site.text, "dialogue")
+                for k, site in enumerate(script_literals(value))]
+    if slot.kind == "mv_command":
+        parts = commands.text(value) if commands else None
+        return [ExtractedText(json_file, slot.path, parts.text, "plugin")] if parts else []
+    if slot.kind == "plugin_args":
+        return _plugin_arg_texts(slot, cat, json_file)
+    if isinstance(value, str) and value.strip():
+        return [ExtractedText(json_file, slot.path, value, slot.context, slot.speaker, face=slot.face)]
+    return []
+
+
 def extract_texts_mv_mz(data_dir: Path, log: LogFn = print) -> List[ExtractedText]:
-    """RPG Maker MV/MZ JSON dosyalarından çevrilebilir metinleri çıkarır."""
-    extracted = []
-
-    for json_file in data_dir.glob("*.json"):
-        if json_file.name.startswith("Map") and json_file.name != "MapInfos.json":
-            try:
-                with open(json_file, 'r', encoding='utf-8-sig') as f:
-                    data = json.load(f)
-                for e_idx, event in enumerate((data or {}).get('events') or []):
-                    for p_idx, page in enumerate((event or {}).get('pages') or []):
-                        extracted += _command_texts(json_file, (page or {}).get('list'), f"events[{e_idx}].pages[{p_idx}]")
-            except Exception as e:
-                log(f"Hata {json_file.name} dosyasında okunurken: {str(e)}")
-
-        elif json_file.name in ("CommonEvents.json", "Troops.json"):
-            # Ortak olaylar (telefon, gün sonu, menüden çağrılan konuşmalar) ve savaş içi konuşmalar
-            try:
-                with open(json_file, 'r', encoding='utf-8-sig') as f:
-                    data = json.load(f)
-                for e_idx, event in enumerate(data if isinstance(data, list) else []):
-                    if not event:
-                        continue
-                    if json_file.name == "CommonEvents.json":
-                        extracted += _command_texts(json_file, event.get('list'), f"[{e_idx}]")
-                    else:
-                        for p_idx, page in enumerate(event.get('pages') or []):
-                            extracted += _command_texts(json_file, (page or {}).get('list'), f"[{e_idx}].pages[{p_idx}]")
-            except Exception as e:
-                log(f"Hata {json_file.name} dosyasında okunurken: {str(e)}")
-
-        elif json_file.name == "System.json":
-            try:
-                with open(json_file, 'r', encoding='utf-8-sig') as f:
-                    data = json.load(f)
-                
-                if 'gameTitle' in data and data['gameTitle'].strip():
-                    extracted.append(ExtractedText(json_file, "gameTitle", data['gameTitle'], "system_term"))
-                    
-                terms = data.get('terms', {})
-                for k, v in enumerate(terms.get('basic', [])):
-                    if v and isinstance(v, str):
-                        extracted.append(ExtractedText(json_file, f"terms.basic[{k}]", v, "system_term"))
-                
-                for k, v in enumerate(terms.get('commands', [])):
-                    if v and isinstance(v, str):
-                        extracted.append(ExtractedText(json_file, f"terms.commands[{k}]", v, "system_term"))
-                        
-                for k, v in enumerate(terms.get('params', [])):
-                    if v and isinstance(v, str):
-                        extracted.append(ExtractedText(json_file, f"terms.params[{k}]", v, "system_term"))
-                        
-                messages = terms.get('messages', {})
-                for k, v in messages.items():
-                    if v and isinstance(v, str):
-                        extracted.append(ExtractedText(json_file, f"terms.messages.{k}", v, "system_message"))
-                        
-                for list_name in ['armorTypes', 'elements', 'equipTypes', 'skillTypes', 'weaponTypes']:
-                    for i, v in enumerate(data.get(list_name, [])):
-                        if v and isinstance(v, str):
-                            extracted.append(ExtractedText(json_file, f"{list_name}[{i}]", v, "system_term"))
-                            
-            except Exception as e:
-                log(f"Hata System.json okumasında: {str(e)}")
-
-        elif json_file.name in ["Actors.json", "Enemies.json", "Items.json", "Weapons.json", "Armors.json", "Skills.json", "States.json", "Classes.json"]:
-            try:
-                with open(json_file, 'r', encoding='utf-8-sig') as f:
-                    data = json.load(f)
-                    
-                if not isinstance(data, list):
-                    continue
-                    
-                for i, item in enumerate(data):
-                    if not item:
-                        continue
-                        
-                    # "note" eklentilerin okuduğu teknik alandır (<tag:değer>); oyuncu görmez, oyuna da yazılmaz
-                    for key in ['name', 'nickname', 'profile', 'description', 'message1', 'message2', 'message3', 'message4']:
-                        if key in item and item[key] and isinstance(item[key], str) and item[key].strip():
-                            ctx = f"{json_file.stem.lower()}_{key}"
-                            extracted.append(ExtractedText(json_file, f"[{i}].{key}", item[key], ctx))
-                            
-            except Exception as e:
-                log(f"Hata {json_file.name} okumasında: {str(e)}")
-
+    """RPG Maker MV/MZ JSON dosyalarından çevrilebilir metinleri çıkarır (yerler: rpgm_slots)."""
+    extracted: List[ExtractedText] = []
+    cat = rpgm_plugin_meta.catalog(data_dir)
+    commands = MvCommands(data_dir, cat)
+    for json_file in sorted(data_dir.glob("*.json")):
+        if not rpgm_slots.is_data_file(json_file.name):
+            continue
+        try:
+            data = json.loads(json_file.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            log(f"Hata {json_file.name} dosyasında okunurken: {e}")
+            continue
+        for slot in rpgm_slots.slots(json_file.name, data):
+            extracted += _slot_texts(json_file, slot, cat, commands)
     extracted += extract_plugin_texts(data_dir, log)
     from rpgm_scripts import extract_script_texts
     extracted += extract_script_texts(data_dir, log)      # eklenti dosyalarındaki sahne metinleri
@@ -353,43 +304,163 @@ _PLUGIN_FILE = re.compile(r"^[\w\-./\\]+\.\w{2,4}$")
 _PLUGIN_IDENT = re.compile(r"^[a-z_$][\w$]*$|^[A-Z_][A-Z0-9_]+$|^\w+_\w+$")
 
 
-# MV eklenti komutu (356) tek satırdır: "KOMUT arg1 arg2 …". Hangi parçanın metin olduğu eklentiye göre değiştiği için
-# yalnızca metni bilinen komutlar çevrilir. Değer: komuttan sonraki her şey metin mi, yoksa sondaki sayı (yazı boyutu)
-# ayrı mı. Eklentiler argümanları boşluklarla bölüp yeniden birleştirdiği için metindeki boşluklar sorun olmaz.
+# MV eklenti komutu (356) tek satırdır: "KOMUT arg1 arg2 …"; motor satırı yalnızca ASCII boşlukta böler. Hangi
+# parçanın metin olduğu eklentiye göre değişir; bu yüzden karar komut komut değil kanal kanal verilir
+# (mv_text_channels): aynı komutun aynı konumdaki değerleri çoğunlukla okunacak metinse kanal çevrilir. Baştaki
+# denetim parçaları (sayı, açık/kapalı, eklenti kodunda karşılaştırılan alt komut, dosya) ve sondaki sayılar (yazı
+# boyutu, süre) metne dahil değildir.
+# Biçimi bilinen komutlar: değer, sondaki tek sayı yazı boyutu mu (True) yoksa metnin parçası mı (False).
 MV_TEXT_COMMANDS = {
     "GabText": False,       # YEP_GabWindow: GabText <metin>
     "D_TEXT": True,         # DTextPicture: D_TEXT <metin> [yazı boyutu]
 }
 _TRAILING_NUMBER = re.compile(r"\s+-?\d+(?:\.\d+)?$")
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+_CODE_TOKEN = re.compile(r"[A-Z0-9_]*[0-9_][A-Z0-9_]*")          # SWITCH_601, A1, 3
+_CALL_TOKEN = re.compile(r"(?<![\\\w])[A-Za-z_]\w*\([^()\s]*\)")    # Actor(1), Skill(31): komut sözdizimi
+# Argümanı tek parça olan komutlarda yazar boşluk yerine "・" koyar (ShowInfo The・friendship・level…): çeviriye
+# boşlukla gider, oyuna bölünmeyen boşlukla (U+00A0) döner; ekranda boşluk görünür, motor bölmez.
+_CJK = "".join(map(chr, (0x3040, 0x2D, 0x30FF, 0x3400, 0x2D, 0x9FFF)))   # kana, CJK: "・" orada noktalamadır
+_JOINER = re.compile(rf"(?<=[^\s{_CJK}])・(?=[^\s{_CJK}])")
+NBSP = chr(0xA0)
 
 
-def mv_command_text(command: str) -> Optional[Tuple[str, str, str]]:
-    """(önek, metin, sonek) ya da None. önek + metin + sonek == command."""
+def _control(token: str, first: bool, blocked: frozenset) -> bool:
+    """Metin olmayan argüman: sayı, açık/kapalı, kod biçimli kimlik, dosya; ilk argümansa eklenti kodunda
+    karşılaştırılan alt komut (Quest Add …)."""
+    return (not token or bool(_NUMBER.fullmatch(token) or _CODE_TOKEN.fullmatch(token) or _PLUGIN_FILE.match(token))
+            or token.lower() in ("true", "false", "on", "off") or (first and token.lower() in blocked))
+
+
+@dataclass(frozen=True)
+class MvCommand:
+    prefix: str
+    raw: str            # komuttaki biçimiyle metin
+    suffix: str
+    start: int          # metnin başladığı argüman
+    single: bool        # metin tek argüman (boşluksuz)
+
+    @property
+    def text(self) -> str:
+        return _JOINER.sub(" ", self.raw).replace(NBSP, " ")
+
+
+def _mv_split(command: str, blocked: frozenset = frozenset()) -> Optional[MvCommand]:
     head, sep, rest = command.partition(" ")
-    if head not in MV_TEXT_COMMANDS or not rest.strip():
+    if not sep or not rest.strip():
         return None
-    suffix = ""
-    if MV_TEXT_COMMANDS[head]:
-        m = _TRAILING_NUMBER.search(rest)
-        if m and m.start() > 0:
-            rest, suffix = rest[:m.start()], m.group(0)
-    text = rest.strip()
-    if not re.search(r"[^\W\d_]", text) or _PLUGIN_FILE.match(text):
+    tokens = rest.split(" ")
+    known = MV_TEXT_COMMANDS.get(head)
+    start = 0
+    if known is None:
+        while start < len(tokens) and _control(tokens[start], start == 0, blocked):
+            start += 1
+    end = len(tokens)
+    while end > start and not tokens[end - 1]:
+        end -= 1
+    while end > start + 1 and known is not False and _NUMBER.fullmatch(tokens[end - 1]):
+        end -= 1                                   # sondaki sayılar: yazı boyutu, süre (bilinen komutta yalnızca bir)
+        if known:
+            break
+    raw = " ".join(tokens[start:end])
+    if not raw.strip() or not re.search(r"[^\W\d_]", raw) or _PLUGIN_FILE.match(raw.strip()):
         return None
-    lead = rest[:len(rest) - len(rest.lstrip())]
-    trail = rest[len(rest.rstrip()):]
-    return head + sep + lead, text, trail + suffix
+    lead = raw[:len(raw) - len(raw.lstrip())]
+    trail = raw[len(raw.rstrip()):]
+    prefix = head + sep + "".join(t + " " for t in tokens[:start]) + lead
+    suffix = trail + "".join(" " + t for t in tokens[end:])
+    return MvCommand(prefix, raw.strip(), suffix, start, " " not in raw.strip())
 
 
-def mv_command_with(command: str, translation: str) -> Optional[str]:
-    """Komutu çeviriyle yeniden kurar; komutu bozacak çeviride (satır sonu, boyut sanılacak sondaki sayı) None."""
-    parts = mv_command_text(command)
-    if not parts or not translation.strip() or any(c in translation for c in "\r\n"):
+def mv_command_text(command: str, blocked: frozenset = frozenset()) -> Optional[Tuple[str, str, str]]:
+    """(önek, metin, sonek) ya da None. Metin okunur biçimdedir ("・" ve U+00A0 birleştiricileri boşluk olur)."""
+    parts = _mv_split(command, blocked)
+    return (parts.prefix, parts.text, parts.suffix) if parts else None
+
+
+def mv_command_with(command: str, translation: str, blocked: frozenset = frozenset()) -> Optional[str]:
+    """Komutu çeviriyle yeniden kurar; komutu bozacak çeviride (satır sonu, boyut sanılacak sondaki sayı) None.
+    Kaynak tek parçaysa çevirideki boşluklar bölünmeyen boşluk olur (eklenti yalnızca ilk argümanı okuyabilir)."""
+    parts = _mv_split(command, blocked)
+    text = translation.strip()
+    if not parts or not text or any(c in text for c in "\r\n"):
         return None
-    prefix, _text, suffix = parts
-    if MV_TEXT_COMMANDS[prefix.split(" ")[0]] and not suffix and _TRAILING_NUMBER.search(translation):
+    if not parts.suffix.strip() and _TRAILING_NUMBER.search(text) and \
+            MV_TEXT_COMMANDS.get(command.partition(" ")[0]) is not False:
         return None
-    return prefix + translation.strip() + suffix
+    return parts.prefix + (text.replace(" ", NBSP) if parts.single else text) + parts.suffix
+
+
+def mv_text_channels(data_dir: Path, cat=None) -> set:
+    """Oyunun bütün MV eklenti komutlarına bakarak metin taşıyan kanallar: {(komut, metnin başladığı argüman)}.
+    Biçimi bilinen komutlar her zaman çevrilir; eklenti kodunda karşılaştırılan değerler hiçbir zaman."""
+    import text_discovery as td
+    cat = cat or rpgm_plugin_meta.catalog(data_dir)
+    blocked = frozenset(b.lower() for b in cat.blocked)
+    items = []
+    for path in sorted(Path(data_dir).glob("*.json")):
+        if not rpgm_slots.is_data_file(path.name):
+            continue
+        try:
+            raw = path.read_text(encoding="utf-8-sig")
+        except OSError:
+            continue
+        if '"code":356' not in raw.replace(" ", ""):
+            continue
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
+        for slot in rpgm_slots.slots(path.name, data):
+            if slot.kind == "mv_command":
+                key = mv_channel(slot.holder[slot.key], blocked)
+                if key:
+                    items.append((key, _mv_split(slot.holder[slot.key], blocked).text))
+    # Komut argümanları çoğunlukla ad / poz / yön sözcükleridir (skit pose boy f normal): etiket gibi görünmeleri
+    # yetmez, kanalın benzersiz değerlerinin en az yarısı cümle olmalı
+    values: Dict[Tuple[str, int], set] = {}
+    for key, text in items:
+        if text not in cat.blocked:
+            values.setdefault(key, set()).add(text)
+    accepted = set()
+    for key, texts in values.items():
+        sentences = sum(1 for t in texts if not _CALL_TOKEN.search(t)
+                        and td.sentence_score(t, td.DEFAULT_LANG, PROTECTED_RPGM) >= td.TEXT)
+        if key[0] in MV_TEXT_COMMANDS or (sentences and sentences * 2 >= len(texts)):
+            accepted.add(key)
+    return accepted
+
+
+def mv_channel(command: str, blocked: frozenset = frozenset()) -> Optional[Tuple[str, int]]:
+    """Komutun metin kanalı: (komut adı, metnin başladığı argüman)."""
+    parts = _mv_split(command, blocked)
+    return (command.partition(" ")[0], parts.start) if parts else None
+
+
+class MvCommands:
+    """Bir oyunun MV eklenti komutlarından çevrilecek olanlar (okuma ve yazma aynı kararı kullanır)."""
+
+    def __init__(self, data_dir: Path, cat=None):
+        cat = cat or rpgm_plugin_meta.catalog(data_dir)
+        self.blocked = set(cat.blocked)
+        self.lowered = frozenset(b.lower() for b in cat.blocked)
+        self.channels = mv_text_channels(data_dir, cat)
+
+    def text(self, command: str) -> Optional[MvCommand]:
+        import text_discovery as td
+        parts = _mv_split(command, self.lowered)
+        head = command.partition(" ")[0]
+        if not parts or (head, parts.start) not in self.channels:
+            return None
+        if head not in MV_TEXT_COMMANDS and (_CALL_TOKEN.search(parts.text) or not td.translatable(
+                parts.text, td.DEFAULT_LANG, PROTECTED_RPGM, self.blocked)):
+            return None
+        return parts
+
+    def rebuilt(self, command: str, translations: Dict[str, str]) -> Optional[str]:
+        parts = self.text(command)
+        new = translations.get(parts.text) if parts else None
+        return mv_command_with(command, new, self.lowered) if new and new != parts.text else None
 
 
 def plugins_file(data_dir: Path) -> Path:
@@ -406,27 +477,6 @@ def _plugin_value_is_text(name: str, value: str) -> bool:
     if _PLUGIN_CODE.search(text) or _PLUGIN_FILE.match(text) or _PLUGIN_IDENT.match(text):
         return False
     return not text.lower() in ("true", "false", "null", "undefined", "on", "off")
-
-
-def _walk_plugin_value(name: str, value: Any, visit) -> Any:
-    """Parametre değerini dolaşır. İç içe yapılar (RPG Maker struct/list parametreleri JSON metni olarak saklanır)
-    açılır, yapraklarda visit(ad, metin) çağrılır; dönen değerle aynı biçimde (sıkışık JSON) geri paketlenir."""
-    if isinstance(value, str):
-        stripped = value.strip()
-        if stripped[:1] in ("[", "{") and stripped[-1:] in ("]", "}"):
-            try:
-                inner = json.loads(stripped)
-            except ValueError:
-                inner = None
-            if isinstance(inner, (list, dict)):
-                new = _walk_plugin_value(name, inner, visit)
-                return value if new == inner else json.dumps(new, ensure_ascii=False, separators=(",", ":"))
-        return visit(name, value)
-    if isinstance(value, list):
-        return [_walk_plugin_value(name, item, visit) for item in value]
-    if isinstance(value, dict):
-        return {k: _walk_plugin_value(str(k), v, visit) for k, v in value.items()}
-    return value
 
 
 def _plugin_lines(text: str):
@@ -456,15 +506,17 @@ def extract_plugin_texts(data_dir: Path, log: LogFn = print) -> List[ExtractedTe
         return []
     found: List[ExtractedText] = []
     _lines, plugins = _plugin_lines(text)
+    cat = rpgm_plugin_meta.catalog(data_dir)
     for index, plugin in plugins:
         if not plugin.get("status", True):
             continue
+        name = str(plugin.get("name", ""))
         for param, value in plugin["parameters"].items():
-            def visit(name, leaf, _param=param):
-                if isinstance(leaf, str) and _plugin_value_is_text(name, leaf):
+            def visit(key, leaf, spec, _param=param):
+                if isinstance(leaf, str) and cat.is_text(key, leaf, spec, _plugin_value_is_text):
                     found.append(ExtractedText(path, f"plugins[{plugin.get('name', index)}].{_param}", leaf, "plugin"))
                 return leaf
-            _walk_plugin_value(str(param), value, visit)
+            cat.walk(name, cat.param(name, str(param)), str(param), value, visit)
     if found:
         log(f"plugins.js: {len(found)} arayüz metni (eklenti parametreleri)")
     return found
@@ -477,21 +529,16 @@ def write_plugin_translations(data_dir: Path, translations: Dict[str, str], log:
     raw = path.read_bytes()
     text = raw.decode("utf-8-sig")
     lines, plugins = _plugin_lines(text)
+    cat = rpgm_plugin_meta.catalog(data_dir)
+    reverse = rpgm_slots.reverse_map(translations)
     changed = 0
     for index, plugin in plugins:
         if not plugin.get("status", True):
             continue
-        count = 0
-
-        def visit(name, leaf):
-            nonlocal count
-            if isinstance(leaf, str) and _plugin_value_is_text(name, leaf):
-                new = translations.get(leaf)
-                if new and new != leaf:
-                    count += 1
-                    return new
-            return leaf
-        params = {k: _walk_plugin_value(str(k), v, visit) for k, v in plugin["parameters"].items()}
+        name = str(plugin.get("name", ""))
+        visit, hits = _plugin_visit(cat, translations, reverse)
+        params = {k: cat.walk(name, cat.param(name, str(k)), str(k), v, visit) for k, v in plugin["parameters"].items()}
+        count = hits[0]
         if count:
             plugin["parameters"] = params
             line = lines[index]
@@ -529,12 +576,26 @@ def _rgss_event_list_slots(commands: Any, engine_type: str, label: str):
     from rgss_marshal import RArray, RObject, RString
     if not isinstance(commands, RArray):
         return
+    # Bir mesajın satırları (101 + 401…, kayan yazı 105 + 405…; XP'de ilk satır 101'in kendisindedir) tek birimdir:
+    # [RString, …] olarak döner, bütün hâlinde çevrilir.
+    message: list = []
+    line_code, message_label = 0, ""
     for i, cmd in enumerate(commands.items):
-        if not isinstance(cmd, RObject):
+        code = cmd.get("@code") if isinstance(cmd, RObject) else None
+        params = cmd.get("@parameters") if isinstance(cmd, RObject) else None
+        first = params.items[0] if isinstance(params, RArray) and params.items else None
+        if line_code and code == line_code and isinstance(first, RString):
+            message.append(first)
             continue
-        code = cmd.get("@code")
-        params = cmd.get("@parameters")
+        if message:
+            yield message, message_label, "dialogue"
+        message, line_code = [], 0
         if not isinstance(params, RArray):
+            continue
+        if code in (101, 105):
+            line_code, message_label = (401 if code == 101 else 405), f"{label}[{i}].message"
+            if engine_type == "xp" and code == 101 and isinstance(first, RString):
+                message.append(first)
             continue
         if code in (355, 655) or (code == 122 and engine_type == "vxace" and len(params.items) > 4
                                   and params.items[3] == 4):
@@ -542,17 +603,19 @@ def _rgss_event_list_slots(commands: Any, engine_type: str, label: str):
             if isinstance(value, RString):          # Ruby betik satırı: dizgeleri rgss_scripts ayıklar
                 yield value, f"{label}[{i}].script", "script"
             continue
-        index = 0 if (engine_type == "xp" and code == 101) else RGSS_EVENT_CODES.get(code)
+        index = RGSS_EVENT_CODES.get(code)
         if index is None or index >= len(params.items):
             continue
         value = params.items[index]
-        context = "choice" if code in (102, 402) else "dialogue" if code in (101, 401, 405) else "name"
+        context = "choice" if code in (102, 402) else "dialogue" if code in (401, 405) else "name"
         if isinstance(value, RString):
             yield value, f"{label}[{i}].p{index}", context
         elif isinstance(value, RArray):
             for j, item in enumerate(value.items):
                 if isinstance(item, RString):
                     yield item, f"{label}[{i}].p{index}[{j}]", context
+    if message:
+        yield message, message_label, "dialogue"
 
 
 def _rgss_slots(obj: Any, stem: str, engine_type: str):
@@ -619,7 +682,7 @@ def extract_texts_vxace(data_dir: Path, log: LogFn = print, engine_type: str = "
             log(f"Okunamadı: {path.name} ({exc})")
             continue
         for node, label, context in _rgss_slots(obj, path.stem, engine_type):
-            text = node.text
+            text = "\n".join(n.text for n in node) if isinstance(node, list) else node.text
             if context == "script":
                 extracted += [ExtractedText(file_path=path, json_path=f"{label}@{lit.start}", original=lit.text,
                                             context="dialogue") for lit in rgss_scripts.line_texts(text)]
@@ -642,150 +705,154 @@ def extract_texts_vxace(data_dir: Path, log: LogFn = print, engine_type: str = "
     log(f"{len(files)} veri dosyasından {len(extracted)} metin çıkarıldı.")
     return extracted
 
+def _message_lines(data_dir: Path) -> List[Tuple[str, bool]]:
+    """Oyundaki bütün "Metin göster" (401) satırları ve yüz görseli bilgisi (pencere genişliği ölçümü için)."""
+    out: List[Tuple[str, bool]] = []
+    for json_file in data_dir.glob("*.json"):
+        if not rpgm_slots.is_data_file(json_file.name) or json_file.name in rpgm_slots.DB_FIELDS:
+            continue
+        try:
+            data = json.loads(json_file.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        for slot in rpgm_slots.slots(json_file.name, data):
+            if slot.context == "dialogue" and slot.kind == "message":
+                out += [(line, slot.face) for line in rpgm_slots.message_text(slot).split("\n")]
+            elif slot.context == "dialogue" and slot.kind == "text":
+                out.append((slot.holder[slot.key], slot.face))
+    return out
+
+
+def message_translation(lines: List[str], translations: Dict[str, str]) -> Optional[str]:
+    """Bir mesajın çevirisi (satırlar alt alta). Mesajlar eskiden satır satır çevriliyordu: bütün hâlinin çevirisi
+    yoksa satırların önbellekteki çevirileri birleştirilir (eski çeviriler yeniden çevrilmeden yazılabilsin)."""
+    whole = translations.get("\n".join(lines))
+    if whole:
+        return whole
+    parts = [translations.get(line) for line in lines]
+    return "\n".join(p or line for p, line in zip(parts, lines)) if any(parts) else None
+
+
+def _write_message(slot, translations: Dict[str, str], units: Dict[str, int], rows: int) -> Tuple[int, bool]:
+    """Bütün olarak çevrilen mesajı yazar: pencereye göre satırlara bölünür, sığmayan satırlar aynı ayarlarla (yüz,
+    ad, konum) açılan yeni mesaj sayfasına geçer. (yazılan satır sayısı, sayfa / satır düzeni değişti mi)."""
+    commands, (a, b) = slot.holder, slot.key
+    sources = [commands[k]["parameters"][0] for k in range(a, b)]
+    target = message_translation(sources, translations)
+    if not target or target == "\n".join(sources):
+        return 0, False
+    code, head = commands[a]["code"], commands[a - 1]
+    pages = text_fit.layout_message(sources, target, units["face" if slot.face else "plain"],
+                                    rows if code == 401 else 0)
+    indent = commands[a].get("indent", head.get("indent", 0))
+    block: list = []
+    for n, page in enumerate(pages):
+        if n:
+            block.append(copy.deepcopy(head))
+        block += [{"code": code, "indent": indent, "parameters": [line]} for line in page]
+    commands[a:b] = block
+    return b - a, len(pages) > 1 or sum(map(len, pages)) != b - a
+
+
+def _title_case(text: str, language: str) -> str:
+    """Menü terimi ("savaş" → "Savaş"); Türkçede i → İ."""
+    if text[:1].islower():
+        first = "İ" if text[0] == "i" and language in ("tr", "az") else text[0].upper()
+        return first + text[1:]
+    return text
+
+
+def _plugin_visit(cat, translations: Dict[str, str], reverse: Dict[str, str]):
+    """Eklenti değeri yazıcısı: metin olanlara çeviri; eskiden yanlışlıkla çevrilmiş seçenek / anahtar değerini geri al."""
+    hits = [0]
+
+    def visit(key, leaf, spec):
+        if not isinstance(leaf, str):
+            return leaf
+        original = reverse.get(leaf)
+        if original is not None and not cat.is_text(key, original, spec, _plugin_value_is_text):
+            hits[0] += 1
+            return original
+        if cat.is_text(key, leaf, spec, _plugin_value_is_text):
+            new = translations.get(leaf)
+            if new and new != leaf:
+                hits[0] += 1
+                return new
+        return leaf
+    return visit, hits
+
+
 def write_translations_mv_mz(
     data_dir: Path,
     translations: Dict[str, str],
     log: LogFn = print,
     language: str = "tr",
 ) -> int:
-    """MV/MZ JSON dosyalarına çevirileri yazar ve yapıyı korur. language: menü terimlerinin büyük harfi için."""
-    changed_count = 0
-
-    # Yalnızca bu anahtarlardaki string değerlere dokunarız.
-    # "note", "formula", "script", "meta", "code" gibi motor tarafından
-    # okunan teknik alanlara ASLA dokunmayız — crafting/recipe bozulmaması için.
-    SAFE_KEYS = {
-        "name", "description", "message1", "message2", "message3", "message4",
-        "nickname", "profile", "gameTitle",
-        # Map event Show Text parametreleri (list içinde) ayrıca ele alınır
-    }
-
-    # Map event diyalog komutları için code -> parametre indeksleri
-    DIALOG_CODES = {
-        401: [0],   # Show Text content
-        102: [0],   # Show Choices (liste)
-        405: [0],   # Scrolling Text
-        320: [1],   # Change Actor Name
-        324: [1],   # Change Actor Nickname
-        325: [1],   # Change Profile
-    }
-
-    def swap(container, key, title: bool = False) -> None:
-        nonlocal modified, changed_count
-        s = container[key]
-        if isinstance(s, str) and s in translations and translations[s] != s:
-            new = translations[s]
-            if title and new[:1].islower():   # menü terimi ("savaş" → "Savaş"); Türkçede i → İ
-                first = "İ" if new[0] == "i" and language in ("tr", "az") else new[0].upper()
-                new = first + new[1:]
-            container[key] = new
-            modified = True
-            changed_count += 1
-
-    def replace_system(data) -> None:
-        """System.json: menü/savaş terimleri ve mesajlar listelerde durur (SAFE_KEYS ile yakalanmaz)."""
-        terms = data.get("terms") if isinstance(data.get("terms"), dict) else {}
-        lists = [terms.get(group) for group in ("basic", "commands", "params")]
-        lists += [data.get(name) for name in ("armorTypes", "elements", "equipTypes", "skillTypes", "weaponTypes")]
-        for values in lists:
-            for index in range(len(values) if isinstance(values, list) else 0):
-                swap(values, index, title=True)
-        messages = terms.get("messages")
-        for key in (list(messages) if isinstance(messages, dict) else []):
-            swap(messages, key)
-
-    def replace_safe(obj):
-        nonlocal modified, changed_count
-        if isinstance(obj, dict):
-            if "volume" in obj and "pitch" in obj:
-                return          # ses nesnesi: "name" bir dosya adıdır, çevrilmez
-            for k, v in obj.items():
-                if k in SAFE_KEYS and isinstance(v, str):
-                    if v in translations and translations[v] != v:
-                        obj[k] = translations[v]
-                        modified = True
-                        changed_count += 1
-                elif k == "list" and isinstance(v, list):
-                    # Map event komut listesi — sadece diyalog kodlarına doku
-                    for cmd in v:
-                        if not isinstance(cmd, dict):
-                            continue
-                        code = cmd.get("code")
-                        params = cmd.get("parameters", [])
-                        if code == 357 and len(params) > 3 and isinstance(params[3], dict):
-                            hits = 0
-
-                            def visit(name, leaf):
-                                nonlocal hits
-                                if isinstance(leaf, str) and _plugin_value_is_text(name, leaf):
-                                    new = translations.get(leaf)
-                                    if new and new != leaf:
-                                        hits += 1
-                                        return new
-                                return leaf
-                            args = {k: _walk_plugin_value(str(k), v, visit) for k, v in params[3].items()}
-                            if hits:
-                                params[3] = args
-                                modified = True
-                                changed_count += hits
-                            continue
-                        if script_param(code, params) is not None:
-                            pi = script_param(code, params)
-                            line, hits = replace_literals(params[pi], script_literals(params[pi]), translations)
-                            if hits:
-                                params[pi] = line
-                                modified = True
-                                changed_count += hits
-                            continue
-                        if code == 356 and params and isinstance(params[0], str):
-                            parts = mv_command_text(params[0])
-                            new = translations.get(parts[1]) if parts else None
-                            rebuilt = mv_command_with(params[0], new) if new and new != parts[1] else None
-                            if rebuilt:
-                                params[0] = rebuilt
-                                modified = True
-                                changed_count += 1
-                            continue
-                        if code in DIALOG_CODES:
-                            for pi in DIALOG_CODES[code]:
-                                if pi < len(params):
-                                    if code == 102 and isinstance(params[pi], list):
-                                        # Choices: liste içindeki string'ler
-                                        for ci in range(len(params[pi])):
-                                            s = params[pi][ci]
-                                            if isinstance(s, str) and s in translations and translations[s] != s:
-                                                params[pi][ci] = translations[s]
-                                                modified = True
-                                                changed_count += 1
-                                    else:
-                                        s = params[pi]
-                                        if isinstance(s, str) and s in translations and translations[s] != s:
-                                            params[pi] = translations[s]
-                                            modified = True
-                                            changed_count += 1
-                else:
-                    replace_safe(v)
-        elif isinstance(obj, list):
-            for item in obj:
-                replace_safe(item)
-
-    for json_file in data_dir.glob("*.json"):
+    """MV/MZ JSON dosyalarına çevirileri yazar: yalnızca okunan yerlere (rpgm_slots), yapı korunur.
+    Eski sürümlerin metin olmayan yerlere yazdığı çeviriler (olay adı, eklenti seçeneği…) özgününe döndürülür.
+    language: menü terimlerinin büyük harfi için."""
+    changed_count = reflowed = 0
+    reverse = rpgm_slots.reverse_map(translations)
+    cat = rpgm_plugin_meta.catalog(data_dir)
+    engine = "mz" if (data_dir.parent / "js" / "rmmz_core.js").is_file() else "mv"
+    units = text_fit.rpgm_line_units(data_dir, engine, _message_lines(data_dir))
+    rows = text_fit.rpgm_message_rows(data_dir)
+    commands = MvCommands(data_dir, cat)
+    for json_file in sorted(data_dir.glob("*.json")):
         try:
-            with open(json_file, 'r', encoding='utf-8-sig') as f:
-                data = json.loads(f.read())
-
-            modified = False
-            replace_safe(data)
-            if json_file.name == "System.json" and isinstance(data, dict):
-                replace_system(data)
-
-            if modified:
-                with open(json_file, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
-
-        except Exception as e:
-            log(f"Dosya yazılırken hata {json_file.name}: {str(e)}")
-
+            data = json.loads(json_file.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            log(f"Dosya okunurken hata {json_file.name}: {e}")
+            continue
+        changed = 0
+        kept = set()
+        found = list(rpgm_slots.slots(json_file.name, data)) if rpgm_slots.is_data_file(json_file.name) else []
+        # Mesajlar en son ve sondan başa yazılır: satır / sayfa eklemek komut listesindeki sonraki indeksleri kaydırır
+        messages = sorted((s for s in found if s.kind == "message"), key=lambda s: s.key[0], reverse=True)
+        for slot in found:
+            if slot.kind == "message":
+                continue
+            kept.add((id(slot.holder), slot.key))
+            value = slot.holder[slot.key]
+            if slot.kind == "script":
+                line, hits = replace_literals(value, script_literals(value), translations)
+                if hits:
+                    slot.holder[slot.key] = line
+                    changed += hits
+            elif slot.kind == "mv_command":
+                rebuilt = commands.rebuilt(value, translations)
+                if rebuilt:
+                    slot.holder[slot.key] = rebuilt
+                    changed += 1
+            elif slot.kind == "plugin_args":
+                plugin, command = slot.plugin
+                visit, hits = _plugin_visit(cat, translations, reverse)
+                args = {k: cat.walk(plugin, cat.arg(plugin, command, str(k)), str(k), v, visit)
+                        for k, v in value.items()}
+                if hits[0]:
+                    slot.holder[slot.key] = args
+                    changed += hits[0]
+            elif isinstance(value, str):
+                new = translations.get(value)
+                if new and new != value:
+                    slot.holder[slot.key] = _title_case(new, language) if slot.title else new
+                    changed += 1
+        for slot in messages:
+            hits, relaid = _write_message(slot, translations, units, rows)
+            changed += hits
+            reflowed += relaid
+        reverted = rpgm_slots.revert_stray(data, kept, reverse)
+        if reverted:
+            log(f"{json_file.name}: metin olmayan {reverted} alan özgün hâline döndürüldü")
+        if changed or reverted:
+            try:
+                json_file.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            except OSError as e:
+                log(f"Dosya yazılırken hata {json_file.name}: {e}")
+                continue
+            changed_count += changed
+    if reflowed:
+        log(f"{reflowed} mesajın satırları pencereye göre yeniden düzenlendi")
     try:
         changed_count += write_plugin_translations(data_dir, translations, log)
     except Exception as e:      # eklenti dosyası beklenmedik biçimdeyse diğer çeviriler yine yazılmış olur
@@ -818,6 +885,14 @@ def write_translations_vxace(
             continue
         changed = 0
         for node, _label, context in _rgss_slots(obj, path.stem, engine_type):
+            if isinstance(node, list):            # mesaj: satır sayısı değişemez, çeviri satırlara dağıtılır
+                sources = [n.text for n in node]
+                target = message_translation(sources, translations)
+                if target and target != "\n".join(sources):
+                    for n, line in zip(node, text_fit.fit_lines(sources, target, len(node))):
+                        n.text = line
+                    changed += len(node)
+                continue
             if context == "script":
                 new, count = rgss_scripts.replace(node.text, rgss_scripts.line_texts(node.text), translations)
                 if count:

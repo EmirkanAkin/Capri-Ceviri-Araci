@@ -133,6 +133,36 @@ def test_mv_plugin_commands_translate_only_known_text_commands(tmp_path):
                      "D_TEXT img/title.png 20", "QuestAdd 5", "ShowInfo Hello there", "GabText Line one"]
 
 
+def test_mv_plugin_command_channels_are_decided_from_the_game(tmp_path):
+    """Bilinmeyen MV komutları: komutun aynı konumdaki değerleri çoğunlukla cümleyse çevrilir. Sahne / poz komutları,
+    anahtar ve çağrı sözdizimi aynen kalır. Tek argümanlık metin ("・" ile birleşik) bölünmeyen boşlukla yazılır."""
+    data = tmp_path / "data"
+    data.mkdir()
+    commands = ["ShowInfo The・friendship・level・with・Anna・is・increased・by・\\V[4]!",
+                "ShowInfo Someone・is・near・by…?", "ShowInfo Level・max",
+                "PopText 3 You found a hidden room behind the shelf. 120",
+                "skit pose boy f normal", "skit pose girl f smile", "skit moveY boy f 0",
+                "skit fadein boy f right 20 255 easeInOut f", "skit show me the way",
+                "STS Get Varcount(4) Actor(1) Skill(31)", "STEP_COUNT ON", "SET_SWITCH 601 ON"]
+    cmds = [{"code": 356, "indent": 0, "parameters": [c]} for c in commands] + [{"code": 0, "parameters": []}]
+    (data / "CommonEvents.json").write_text(json.dumps([None, {"id": 1, "list": cmds}]), encoding="utf-8")
+    found = sorted(t.original for t in rm.extract_texts_mv_mz(data, lambda _m: None) if t.context == "plugin")
+    assert found == sorted(["The friendship level with Anna is increased by \\V[4]!", "Someone is near by…?",
+                            "Level max", "You found a hidden room behind the shelf."])
+    rm.write_translations_mv_mz(data, {
+        "The friendship level with Anna is increased by \\V[4]!": "Anna ile dostluk \\V[4] arttı!",
+        "Level max": "Seviye tam", "You found a hidden room behind the shelf.": "Rafın ardında gizli oda buldun.",
+        "boy f normal": "BOZUK", "show me the way": "BOZUK", "Get Varcount(4) Actor(1) Skill(31)": "BOZUK"},
+        lambda _m: None)
+    saved = [c["parameters"][0] for c in json.loads((data / "CommonEvents.json").read_text(encoding="utf-8"))[1]["list"][:-1]]
+    nb = chr(0xA0)
+    assert saved[0] == f"ShowInfo Anna{nb}ile{nb}dostluk{nb}\\V[4]{nb}arttı!"
+    assert saved[0].split(" ")[1:] == [saved[0][len("ShowInfo "):]], "motor tek argüman görür"
+    assert saved[2] == f"ShowInfo Seviye{nb}tam"
+    assert saved[3] == "PopText 3 Rafın ardında gizli oda buldun. 120"
+    assert saved[4:] == commands[4:], "metin taşımayan komutlar aynen kalır"
+
+
 def test_random_plugin_files_roundtrip_safely(tmp_path):
     """Rastgele eklenti yapıları: çeviri yoksa dosya bayt bayt aynı; çeviri varsa yalnızca çıkarılan metinler değişir."""
     import random
