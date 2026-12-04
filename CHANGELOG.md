@@ -17,6 +17,8 @@
   ("Marianne" → "Merianne") ve oyunda sık geçen bir sözcüğün tek seferlik ünlüsü bozulmuş eşi ("araba" → "ereba"). Bu
   satırlar başka modelle yeniden isteniyor; daha az bozuk olan çeviri alınıyor. Önbellekte ek uyumu bozuk duran eski
   çeviriler de yenileniyor. Gemini ve bulut sağlayıcılarda çalışıyor.
+- **Etiketi bozulan satır da yeniden isteniyor.** Toplu yanıtta boş dönen ya da etiketi / yer tutucusu bozulan satır
+  doğrudan çevrilmedi sayılmıyor, başka modelle bir kez daha çevriliyor (Gemini ve bulut sağlayıcılar).
 - **RPG Maker'da kaynak dil algılanıyor** (ayar "Otomatik" ise); önceden İngilizce varsayılıyordu.
 - **Önbellekteki bozuk çeviriler yenileniyor:** denetimden geçmeyen eski çeviriler yeniden çevriliyor. Sözlük ve nida
   sonuçları da önbelleğe yazılıyor (süre tahmini çeviriden sonra "kalan 1" göstermiyor).

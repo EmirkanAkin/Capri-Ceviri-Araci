@@ -1240,18 +1240,25 @@ def translate_with_cloud(
             return translate_items(items[:mid]) + translate_items(items[mid:])
         return [None]
 
+    def kept(src: str, tr: str) -> bool:
+        """Yer tutucular / motor etiketleri aynen korunmuş mu."""
+        if protected is None:
+            return placeholders_valid(src, tr)
+        return collections.Counter(protected.findall(src)) == collections.Counter(protected.findall(tr))
+
     for i in range(0, total, batch_size):
         chunk = missing[i:i + batch_size]
         try:
             results = translate_items(chunk)
-            # Başka dile / alfabeye kaymış satırlar bir kez daha istenir (modelin ikinci yanıtı çoğunlukla düzgündür)
+            # Boş, yer tutucusu bozuk ya da başka dile / alfabeye kaymış satırlar bir kez daha istenir (modelin ikinci
+            # yanıtı çoğunlukla düzgündür)
             suspect = [k for k, (src, tr) in enumerate(zip(chunk, results))
-                       if tr and translation_check.problem(src, tr, target_lang)]
+                       if not (tr and kept(src, tr)) or translation_check.problem(src, tr, target_lang)]
             if suspect:
                 rechecked += len(suspect)
                 again = translate_items([chunk[k] for k in suspect])
                 for k, tr in zip(suspect, again):
-                    ok = tr and translation_check.acceptable_retry(chunk[k], tr, target_lang)
+                    ok = tr and kept(chunk[k], tr) and translation_check.acceptable_retry(chunk[k], tr, target_lang)
                     results[k] = tr if ok else None
             # Bozulmuş sözcüklü satırlar ("yutiyor", "kötü mi") bir kez daha istenir; daha az bozuk olan alınır
             odd = [k for k, (src, tr) in enumerate(zip(chunk, results))
@@ -1270,8 +1277,7 @@ def translate_with_cloud(
             log(f"Uyarı: {err}")
             results = [None] * len(chunk)
         for src, tr in zip(chunk, results):
-            if tr and (placeholders_valid(src, tr) if protected is None
-                       else collections.Counter(protected.findall(src)) == collections.Counter(protected.findall(tr))):
+            if tr and kept(src, tr):
                 cache[src] = tr
                 failed.discard(src)
             else:

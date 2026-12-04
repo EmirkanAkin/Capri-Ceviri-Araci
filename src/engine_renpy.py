@@ -2555,11 +2555,9 @@ def translate_with_gemini(
                     for src, tr in zip(items, translated):
                         src_str = str(src) if src is not None else ""
                         tr_str = str(tr) if tr is not None else ""
-                        if not (tr_str and tags_ok(src_str, tr_str)):
-                            results[src_str] = src_str
-                            failed.add(src_str)
-                        elif translation_check.problem(src_str, tr_str, target_lang):
-                            suspect.append(src_str)       # başka dile / alfabeye kaymış: başka modelle yeniden
+                        if (not (tr_str and tags_ok(src_str, tr_str))
+                                or translation_check.problem(src_str, tr_str, target_lang)):
+                            suspect.append(src_str)       # boş, etiketi bozuk ya da başka dile kaymış: başka modelle
                         else:
                             results[src_str] = tr_str
                     translation_check.record(model_name, len(items), len(suspect))

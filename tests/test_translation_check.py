@@ -174,3 +174,27 @@ def test_gemini_asks_again_for_lines_with_garbled_words(tmp_path, monkeypatch):
                                        log=lambda s: None)
     assert cache["Swallow it all!"] == "Hepsini yutuyor!"
     assert calls[1] == ("model-b", ["Swallow it all!"]), "yalnızca bozuk satır, başka modelle"
+
+
+def test_gemini_retries_lines_with_broken_tags_with_another_model(tmp_path, monkeypatch):
+    calls = []
+
+    def urlopen(req, timeout):
+        model = req.full_url.split("models/")[1].split(":")[0]
+        items = json.loads(json.loads(req.data)["contents"][0]["parts"][0]["text"].split("liste:\n", 1)[1])
+        calls.append((model, list(items)))
+        out = [("Bana ver, [ad]." if model == "model-a" else "Bana ver, [name].") if "[name]" in s else f"TR {s}"
+               for s in items]
+        return _Resp(json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]}).encode())
+
+    monkeypatch.setattr(engine_renpy.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(engine_renpy, "load_gemini_api_keys", lambda: ["k1"])
+    monkeypatch.setattr(engine_renpy, "fast_gemini_models", lambda order, preferred="auto": ["model-a", "model-b"])
+    monkeypatch.setattr(engine_renpy, "_write_cache_file", lambda *a, **k: None)
+    monkeypatch.setattr(tc, "_path", tmp_path / "q.json")
+    monkeypatch.setattr(tc, "_health", {})
+    cache, failed = {}, set()
+    engine_renpy.translate_with_gemini(["Give it to me, [name].", "Good morning."], cache, tmp_path / "c.json", "k1",
+                                       log=lambda s: None, failed_out=failed)
+    assert cache["Give it to me, [name]."] == "Bana ver, [name]." and not failed
+    assert calls[1] == ("model-b", ["Give it to me, [name]."])
