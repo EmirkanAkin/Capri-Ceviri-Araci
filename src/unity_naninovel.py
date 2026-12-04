@@ -28,10 +28,12 @@ from typing import Any, Callable, Dict, List, Tuple
 
 LogFn = Callable[[str], None]
 RUNTIME_DLL = "Elringus.Naninovel.Runtime.dll"
+JOINED = "nanij"        # öğe türü: çalışma anında birleşen satırın taslağı (yalnızca XUnity'ye yazılır)
 _HEADER_FIELDS = {"m_GameObject", "m_Enabled", "m_Script", "m_Name"}
 # Ekrana metin yazan komut alanları (eski sürümlerde StringParameter; yenilerde LocalizableTextParameter)
 TEXT_FIELDS = {"PrintText": ("Text",), "AddChoice": ("ChoiceSummary",)}
-_DOC_HEADER = re.compile(r";?\s*.*?<([\w-]+)> to .*?<([\w-]+)> localization document for `([^`]+)`")
+# Sürüme göre belge adı `Ad` ya da 'Ad' biçiminde yazılır
+_DOC_HEADER = re.compile(r";?\s*.*?<([\w-]+)> to .*?<([\w-]+)> localization document for [`'](.+?)[`'](?=\s|$)")
 _LATIN = re.compile(r"[A-Za-z]")
 _CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
 
@@ -39,6 +41,11 @@ _CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
 def is_naninovel(info: Any) -> bool:
     managed = Path(info.data_dir) / "Managed"
     return (managed / RUNTIME_DLL).is_file()
+
+
+def is_localization_document(script: str) -> bool:
+    """Naninovel yerelleştirme belgesi mi ("; English <en> to Spanish <es> localization document for …")."""
+    return bool(_DOC_HEADER.search(script[:400]))
 
 
 def _is_english(tag: str) -> bool:
@@ -141,14 +148,54 @@ class Registry:
             data, kind = ref["data"], ref["type"]
             if not isinstance(data, dict) or kind.get("ns", "").split(".")[0] != "Naninovel":
                 continue
-            names = set(TEXT_FIELDS.get(kind.get("class", ""), ()))
-            node = self.data_node(kind)
-            if node is not None:
-                names |= {c.m_Name for c in node.m_Children if c.m_Type == "LocalizableTextParameter"}
-            for name in sorted(names):
+            for name in sorted(self._text_names(kind)):
                 param = data.get(name)
                 if isinstance(param, dict) and param.get("hasValue") and isinstance(param.get("value"), str):
                     out.append((index, [name, "value"], param["value"]))
+        return out
+
+    def _text_names(self, kind: Dict[str, str]) -> set:
+        names = set(TEXT_FIELDS.get(kind.get("class", ""), ()))
+        node = self.data_node(kind)
+        if node is not None:
+            names |= {c.m_Name for c in node.m_Children if c.m_Type == "LocalizableTextParameter"}
+        return names
+
+    def joined_lines(self) -> List[Tuple[int, str, str]]:
+        """(kayıt sırası, alan, taslak): oyunda birden çok parçadan birleşen metin alanları. Parçalar metin haritası
+        kimlikleri, düz metin ya da ifadedir ("{g_MCName}... yardım eder misin?" → ekranda "Emir... yardım eder
+        misin?"). İfadeler taslakta {0}, {1}… olur. Parçalar zaten tek tek çevrilir; bu taslak yalnızca satırın tamamını
+        gören çalışma anı çevirisi (XUnity) içindir."""
+        text_map = (self.head.get("textMap") or {}).get("idToText") if isinstance(self.head.get("textMap"), dict) else None
+        texts = dict(zip(text_map.get("keys") or [], text_map.get("values") or [])) if isinstance(text_map, dict) else {}
+        out: List[Tuple[int, str, str]] = []
+        for index, ref in enumerate(self.refs):
+            data, kind = ref["data"], ref["type"]
+            if not isinstance(data, dict) or kind.get("ns", "").split(".")[0] != "Naninovel":
+                continue
+            for name in sorted(self._text_names(kind)):
+                param = data.get(name)
+                raw = param.get("raw") if isinstance(param, dict) and param.get("hasValue") else None
+                parts = raw.get("parts") if isinstance(raw, dict) else None
+                if not isinstance(parts, list) or len(parts) < 2:
+                    continue
+                pieces, literal, slot = [], "", 0
+                for part in parts:
+                    if not isinstance(part, dict):
+                        pieces = []
+                        break
+                    if part.get("expression"):
+                        pieces.append("{%d}" % slot)
+                        slot += 1
+                        continue
+                    text = texts.get(part.get("id")) if part.get("id") else part.get("text")
+                    if not isinstance(text, str) or "{" in text or "}" in text:
+                        pieces = []          # metnin kendi süslü ayracı yer tutucuyla karışır
+                        break
+                    pieces.append(text)
+                    literal += text
+                if pieces and _LATIN.search(literal):
+                    out.append((index, name, "".join(pieces)))
         return out
 
 
@@ -206,8 +253,10 @@ def rewrite_managed_text(script: str, replacements: Dict[Tuple[int, str], Tuple[
 
 
 # ─── Çıkarma ──────────────────────────────────────────────────────────────────
-def scan(env: Any, container: str, log: LogFn = print) -> Tuple[List[Any], Dict[str, int]]:
-    """Ortamdaki Naninovel metinleri: UnityTextItem listesi (format_type='typed'; tür nani / mtext) ve sayılar."""
+def scan(env: Any, container: str, log: LogFn = print, runtime: bool = False) -> Tuple[List[Any], Dict[str, int]]:
+    """Ortamdaki Naninovel metinleri: UnityTextItem listesi (format_type='typed'; tür nani / mtext) ve sayılar.
+    runtime: kapsayıcı yerinde yazılamıyor (metinler XUnity ile gösterilecek); birleşen satırların taslakları da
+    (tür JOINED) eklenir."""
     from engine_unity import UnityTextItem
     import unity_typed
 
@@ -245,7 +294,17 @@ def scan(env: Any, container: str, log: LogFn = print) -> Tuple[List[Any], Dict[
                 items.append(UnityTextItem(container, f"nani:{obj.assets_file.name}:{obj.path_id}", index,
                                            json.dumps(path), text, unity_typed.FORMAT))
     script_lines = len(items)
-    # Arayüz metinleri: İngilizce yerelleştirme belgeleri
+    joined = 0
+    if runtime:
+        for obj, registry in chosen:
+            for index, name, template in registry.joined_lines():
+                items.append(UnityTextItem(container, f"{JOINED}:{obj.assets_file.name}:{obj.path_id}", index,
+                                           json.dumps([name]), template, unity_typed.FORMAT))
+                joined += 1
+    # Arayüz metinleri ("managed text": "Anahtar: Değer" satırlı belgeler). İngilizce yerelleştirme belgesi varsa o
+    # çevrilir; yoksa ve oyunun kaynak dili İngilizceyse kaynak belgenin kendisi (başlıksızdır; adını öbür dillerin
+    # yerelleştirme belgeleri "… localization document for `Ad` managed text document" diye anar).
+    documents = []
     for obj in env.objects:
         if obj.type.name != "TextAsset":
             continue
@@ -254,19 +313,33 @@ def scan(env: Any, container: str, log: LogFn = print) -> Tuple[List[Any], Dict[
             script = data.m_Script if isinstance(data.m_Script, str) else bytes(data.m_Script).decode("utf-8")
         except Exception:
             continue
-        header = _DOC_HEADER.search(script[:400])
-        if not header or not _is_english(header.group(2)) or "managed text" not in script[:400]:
+        documents.append((obj, str(getattr(data, "m_Name", "") or ""), script, _DOC_HEADER.search(script[:400])))
+    sources: Dict[str, str] = {}        # belge adı → kaynak dil etiketi
+    english_docs = set()
+    for _obj, _name, script, header in documents:
+        if header and "managed text" in script[:400]:
+            name = header.group(3).rsplit("/", 1)[-1]
+            sources.setdefault(name, header.group(1))
+            if _is_english(header.group(2)):
+                english_docs.add(name)
+    for obj, name, script, header in documents:
+        if header:
+            if not _is_english(header.group(2)) or "managed text" not in script[:400]:
+                continue
+            document, language = header.group(3).rsplit("/", 1)[-1], header.group(2)
+        elif name in sources and _is_english(sources[name]) and name not in english_docs:
+            document, language = name, sources[name]
+        else:
             continue
-        document = header.group(3)
         for number, key, value in managed_text_cells(script):
             if document == "Locales":   # dil listesi: yalnızca bu belgenin dili (en) hedef dilin adı olur
-                if key.strip().lower() != header.group(2).lower():
+                if key.strip().lower() != language.lower():
                     continue
             elif not _LATIN.search(value):
                 continue
             items.append(UnityTextItem(container, f"mtext:{obj.assets_file.name}:{obj.path_id}", number, key,
                                        value, unity_typed.FORMAT))
-    counts = {"naninovel": script_lines, "naninovel_ui": len(items) - script_lines}
+    counts = {"naninovel": script_lines, "naninovel_joined": joined, "naninovel_ui": len(items) - script_lines - joined}
     if skipped:
         log(f"Naninovel: {skipped} senaryo birebir okunamadığı için dokunulmadan bırakıldı")
     if items:

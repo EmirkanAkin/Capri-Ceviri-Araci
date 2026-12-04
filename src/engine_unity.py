@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 import UnityPy
 
 import cloud_providers
+import unity_naninovel
 from engine_common import (
     interjection_only,
     localize_interjection,
@@ -36,7 +37,8 @@ PROTECTED_UNITY = re.compile(
     r"|<[^>]+>"
     r"|\[[A-Za-z0-9_]+\]"          # [NAME], [SURNAME], [S], [/S], [mc] vb.
     r"|\[/[A-Za-z0-9_]+\]"
-    r"|\{[0-9]+\}"                 # {0}, {1}, {2} string format
+    r"|\{[0-9]+(?:[,:][^{}]*)?\}"  # {0}, {1}, {0:0.0}, {1,5} string format
+    r"|\{[A-Za-z_][\w.]*\}"        # {MCName}, {player.name}: oyunun çalışırken doldurduğu adlı değişkenler
     r"|%[0-9]*[sdf]"               # %s, %d, %1$s
     r"|\\n|\\r|\\t"                # Escape karakterleri
     r")",
@@ -299,6 +301,8 @@ def extract_texts_unity(info: UnityGameInfo, log: LogFn = print) -> List[UnityTe
                     script = getattr(data, "m_Script", "")
                     if not script:
                         continue
+                    if isinstance(script, str) and unity_naninovel.is_localization_document(script):
+                        continue    # Naninovel belgesi: unity_naninovel okur (";" satırları yorumdur, çevrilmez)
 
                     lines = script.splitlines()
                     first_line = lines[0] if lines else ""

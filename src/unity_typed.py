@@ -712,6 +712,16 @@ def container_name(info: Any, path: Path) -> str:
         return Path(path).name
 
 
+def is_joined(item: Any) -> bool:
+    """Çalışma anında birleşen satırın taslağı mı (unity_naninovel.JOINED; dosyaya yazılmaz, XUnity kalıbı olur)."""
+    import unity_naninovel
+    return item.format_type == FORMAT and item.asset_name.split(":", 1)[0] == unity_naninovel.JOINED
+
+
+def joined_templates(items: Iterable[Any]) -> Set[str]:
+    return {item.original for item in items if is_joined(item)}
+
+
 def is_addressable(container: str) -> bool:
     return container.replace("\\", "/").lower().startswith("streamingassets/aa/")
 
@@ -859,7 +869,8 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
                                            len(items), json.dumps(tree_path), value, FORMAT))
                 counts["fsm"] += 1
         if naninovel:
-            nani_items, nani_counts = unity_naninovel.scan(env, container, log)
+            nani_items, nani_counts = unity_naninovel.scan(env, container, log,
+                                                           runtime=not rewritable(info, container))
             items.extend(nani_items)
             for name, value in nani_counts.items():
                 if value:
@@ -885,7 +896,9 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
         log("Bileşen metinleri: " + ", ".join(f"{label} {counts[key]}" for key, label in
                                               (("fsm", "PlayMaker"), ("ui", "arayüz"), ("xml", "tablo"),
                                                ("csv", "CSV tablo"), ("comp", "oyun bileşenleri"),
-                                               ("naninovel", "Naninovel senaryo"), ("naninovel_ui", "Naninovel arayüz"))
+                                               ("naninovel", "Naninovel senaryo"),
+                                               ("naninovel_joined", "değişkenli Naninovel satırı"),
+                                               ("naninovel_ui", "Naninovel arayüz"))
                                               if counts.get(key)))
     return TypedScan(items, tmp_glyphs, dict(counts))
 
@@ -901,7 +914,7 @@ def write(info: Any, translations: Dict[str, str], items: List[Any], log: LogFn 
     """Çevirileri bileşenlere yazar. Her dosya bellekte değiştirilir, kaydedilen paket yeniden okunup doğrulanır."""
     by_container: Dict[str, List[Any]] = defaultdict(list)
     for item in items:
-        if item.format_type == FORMAT:
+        if item.format_type == FORMAT and not is_joined(item):   # birleşen satır taslağı yalnızca XUnity'ye gider
             by_container[item.source_file].append(item)
     written = 0
     language_name = LANGUAGE_NAMES.get(target)

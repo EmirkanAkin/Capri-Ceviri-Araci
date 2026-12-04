@@ -51,6 +51,17 @@
   paketler de taranıyor; betik türleri yanındaki monoscripts paketinden çözülüyor. Denenen Naninovel oyununda paketteki
   6.637 senaryo satırı ilk kez çeviriye girdi. JSON kataloglu paketler yerinde yazılıyor (katalogdaki CRC denetimi
   kapatılıyor); ikili katalog ya da çok büyük paket varsa bu metinler oyunda XUnity ile gösteriliyor (izin sorulur).
+- **Naninovel: değişkenli satırlar oyunda da Türkçe.** Yeni Naninovel sürümleri bir satırı parçalardan kurar
+  (`{oyuncu adı}... yardım eder misin?`). Paketi yerinde yazılamayan oyunlarda bu satırlar ekranda tam hâliyle
+  göründüğü için XUnity'deki parça anahtarlarıyla eşleşmiyor ve İngilizce kalıyordu (denenen oyunda 784 satır). Artık
+  satırın taslağı ({0}, {1}…) çevriliyor ve XUnity'ye düzenli ifade olarak yazılıyor; değişken ne olursa olsun eşleşiyor.
+- **Naninovel arayüz belgeleri.** İngilizce kaynak dilse menü, eşya, olay ve profil metinleri ("managed text")
+  yerelleştirme başlığı taşımıyor ve hiç alınmıyordu (denenen oyunda 892 metin). Başka dillerin belgelerinin adıyla
+  andığı kaynak belge artık çevriliyor. `'Ad'` biçimindeki belge başlıkları da tanınıyor; Naninovel belgelerinin
+  yorum satırları artık düz metin diye çevrilmiyor.
+- **XUnity dosyası XUnity'nin kendi kurallarıyla yazılıyor.** `=`, `//` ya da `%3D` içeren satırlar bozulmuyor; yeniden
+  çevrilen satırın yeni çevirisi eskisinin yerine geçiyor (önceden ilk çeviri kalıcıydı).
+- **Unity yer tutucuları:** `{MCName}`, `{player.name}`, `{0:0.0}` gibi adlı / biçimli yer tutucular da korunuyor.
 - **Unity bileşenlerinde kimlik alanları çevrilmiyor.** Adı kimlik, yol, ses, animasyon ya da geliştirici notu
   bildiren alanlar (eventKey, Path, lineHash, animations, reason…) okunur metin gibi görünse de alınmıyor; önceden kaynak
   yolları çevrilebiliyordu.

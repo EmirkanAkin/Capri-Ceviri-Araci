@@ -182,6 +182,39 @@ def test_doc_header_and_detection(tmp_path):
     assert N.is_naninovel(info)
 
 
+class _Asset:
+    def __init__(self, name, script, path_id):
+        self.type = SimpleNamespace(name="TextAsset")
+        self.assets_file = SimpleNamespace(name="resources.assets")
+        self.path_id = path_id
+        self._data = SimpleNamespace(m_Name=name, m_Script=script)
+
+    def read(self):
+        return self._data
+
+
+def test_source_managed_text_is_translated_when_english_is_the_source():
+    """İngilizce kaynak dilse arayüz belgesinin kendisi başlıksızdır; öbür dillerin belgeleri onu adıyla anar
+    (bazı sürümler adı 'Ad' biçiminde yazar)."""
+    spanish = ("; English <en> to Spanish <es> localization document for 'GameUI' managed text document\r\n"
+               "Inventory.Title: Inventario\r\n")
+    source = "Inventory.Title: Inventory\r\nItem.Desc: A cute dress for {MCName}.\r\n"
+    unrelated = "Some.Key: Not a managed text document of this game\r\n"
+    env = SimpleNamespace(typetree_generator=None,
+                          objects=[_Asset("GameUI", spanish, 1), _Asset("GameUI", source, 2),
+                                   _Asset("Notes", unrelated, 3)])
+    items, counts = N.scan(env, "resources.assets", log=lambda _m: None)
+    assert [(i.asset_name, i.key_id, i.original) for i in items] == [
+        ("mtext:resources.assets:2", "Inventory.Title", "Inventory"),
+        ("mtext:resources.assets:2", "Item.Desc", "A cute dress for {MCName}.")]
+    assert counts["naninovel_ui"] == 2
+    english = "; Japanese <ja> to English <en> localization document for 'GameUI' managed text document\r\n" \
+              "Inventory.Title: Bag\r\n"
+    env.objects.append(_Asset("GameUI", english, 4))
+    items, _counts = N.scan(env, "resources.assets", log=lambda _m: None)
+    assert [i.original for i in items] == ["Bag"], "İngilizce yerelleştirme varsa o çevrilir"
+
+
 def test_text_map_of_newer_versions_is_read_and_written():
     """Naninovel 1.20+: senaryo metinleri başlıktaki textMap/idToText/values listesinde durur."""
     registry = N.Registry.__new__(N.Registry)
@@ -193,3 +226,26 @@ def test_text_map_of_newer_versions_is_read_and_written():
     assert N._get(root, ["textMap", "idToText", "values", 0]) == "Merhaba, {MCName}!"
     assert registry.head["textMap"]["idToText"]["keys"] == ["a1", "b2"], "kimlikler değişmez"
     assert N._get(root, ["textMap", "missing", 0]) is None
+
+
+def _param(*parts):
+    return {"value": {"parts": []}, "hasValue": 1,
+            "raw": {"parts": [{"id": i, "text": t, "expression": e} for i, t, e in parts]}}
+
+
+def test_lines_joined_with_variables_become_templates():
+    """Oyuncu adı gibi ifadeler satıra oyunda eklenir; ekranda görünen tam satırın taslağı {0}, {1}… ile çıkar."""
+    registry = N.Registry.__new__(N.Registry)
+    registry.head = {"textMap": {"idToText": {"keys": ["1", "2", "3"],
+                                              "values": ["... will you help me?", "Not yet, ", "-senpai."]}}}
+    kind = {"ns": "Naninovel.Commands", "class": "PrintText", "asm": "x"}
+    registry.data_node = lambda _kind: None
+    registry.refs = [
+        {"type": kind, "data": {"Text": _param(("", "", "g_MCName"), ("1", "", ""))}},
+        {"type": kind, "data": {"Text": _param(("2", "", ""), ("", "", "g_MCName"), ("3", "", ""))}},
+        {"type": kind, "data": {"Text": _param(("1", "", ""))}},                        # tek parça: düz anahtar yeter
+        {"type": kind, "data": {"Text": _param(("", "", "a"), ("", "{b}", ""))}},       # metinde süslü ayraç
+        {"type": {"ns": "Game", "class": "PrintText"}, "data": {"Text": _param(("", "", "x"), ("1", "", ""))}},
+    ]
+    assert registry.joined_lines() == [(0, "Text", "{0}... will you help me?"),
+                                       (1, "Text", "Not yet, {0}-senpai.")]

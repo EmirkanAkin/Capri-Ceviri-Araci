@@ -40,12 +40,17 @@ class Pack:
 
 
 def unescape(text: str) -> str:
+    """XUnity'nin çözücüsüyle aynı: \\=, \\\\, \\n, \\r, \\uXXXX çözülür; başka kaçışta ters bölü kalır."""
     out, i = [], 0
     while i < len(text):
         ch = text[i]
         if ch == "\\" and i + 1 < len(text):
             nxt = text[i + 1]
-            out.append({"n": "\n", "r": "\r", "t": "\t", "=": "=", "\\": "\\"}.get(nxt, "\\" + nxt))
+            if nxt == "u" and re.fullmatch(r"[0-9A-Fa-f]{4}", text[i + 2:i + 6]):
+                out.append(chr(int(text[i + 2:i + 6], 16)))
+                i += 6
+                continue
+            out.append({"n": "\n", "r": "\r", "=": "=", "\\": "\\"}.get(nxt, "\\" + nxt))
             i += 2
             continue
         out.append(ch)
@@ -54,17 +59,76 @@ def unescape(text: str) -> str:
 
 
 def escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("=", "\\=").replace("\r", "").replace("\n", "\\n")
+    """Dosyaya yazım kaçışı. XUnity "//" görünce satırın kalanını yorum sayar, eski biçim "%3D"yi "=" okur; ikisi de
+    \\u kaçışıyla korunur."""
+    out = text.replace("\\", "\\\\").replace("=", "\\=").replace("\r", "\\r").replace("\n", "\\n")
+    return out.replace("//", "/\\u002F").replace("%3D", "\\u00253D")
+
+
+def _separator(line: str) -> int:
+    """Anahtarı değerden ayıran ilk kaçışsız "=" (yoksa -1)."""
+    i = 0
+    while i < len(line):
+        if line[i] == "\\":
+            i += 2
+            continue
+        if line[i] == "=":
+            return i
+        i += 1
+    return -1
+
+
+def _value(line: str, at: int) -> str:
+    value = line[at + 1:]
+    comment = value.find("//")          # satır içi yorum
+    return value[:comment] if comment >= 0 else value
 
 
 def split_line(line: str) -> Optional[Tuple[str, str]]:
     """(anahtar ham hâli, değer) — çeviri satırı değilse None. Anahtar dosyada nasılsa öyle kalır."""
     if not line.strip() or line.startswith(("//", "#", "r:", "sr:")):
         return None
-    m = re.search(r"(?<!\\)=", line)
-    if not m:
+    at = _separator(line)
+    return (line[:at], unescape(_value(line, at))) if at >= 0 else None
+
+
+def read_line(line: str) -> Optional[Tuple[str, str]]:
+    """Çözülmüş (anahtar, değer); düzenli ifade satırları da (r:"…") okunur, yorum ve yönergeler None."""
+    if not line.strip() or line.startswith(("//", "#")):
         return None
-    return line[:m.start()], unescape(line[m.end():])
+    at = _separator(line)
+    return (unescape(line[:at]), unescape(_value(line, at))) if at >= 0 else None
+
+
+# ── Çalışma anında birleşen satırlar (metin + oyuncu adı gibi değişken) ─────────────────────
+# Taslakta değişkenler {0}, {1}… yazılır (çeviri bunları korur). XUnity satırın tamamını görür ("Emir... yardım eder
+# misin?"); düz anahtar eşleşmez, bu yüzden taslak düzenli ifadeye çevrilir: değişkenler (.+?) grubu, çeviride ${1}….
+SLOT = re.compile(r"\{(\d+)\}")
+_REGEX_SPECIAL = set("\\.^$|?*+()[]{}")
+_REGEX_CONTROL = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _regex_literal(text: str) -> str:
+    return "".join("\\" + ch if ch in _REGEX_SPECIAL else _REGEX_CONTROL.get(ch, ch) for ch in text)
+
+
+def regex_entry(template: str, translation: str) -> Optional[Tuple[str, str]]:
+    """Taslak ve çevirisinden XUnity düzenli ifade satırının çözülmüş (anahtar, değer) çifti; yer tutucular
+    uyuşmazsa None. Değer tırnak içindedir: XUnity değerdeki ilk ve son tırnağın arasını alır."""
+    template, translation = template.strip(), translation.strip()
+    slots = SLOT.findall(template)
+    if not slots or len(set(slots)) != len(slots) or sorted(SLOT.findall(translation)) != sorted(slots):
+        return None
+    group: Dict[str, int] = {}
+    pattern = []
+    for i, piece in enumerate(SLOT.split(template)):      # metin, numara, metin, numara, …
+        if i % 2:
+            group[piece] = len(group) + 1
+            pattern.append("(.+?)")
+        else:
+            pattern.append(_regex_literal(piece))
+    value = SLOT.sub(lambda m: "${%d}" % group[m.group(1)], translation.replace("$", "$$"))
+    return 'r:"^\\s*' + "".join(pattern) + '\\s*$"', '"' + value + '"'
 
 
 def _files(folder: Path) -> List[Path]:

@@ -2817,7 +2817,8 @@ class CapriBridge:
         import unity_typed
         # Yerinde yazılamayan paketlerdeki metinler (ikili Addressables kataloğu, çok büyük paket): oyunda XUnity ile
         runtime = {t.source_file for t in unity_typed.runtime_only(info, texts)}
-        runtime_count = sum(1 for t in texts if t.format_type == "typed" and t.source_file in runtime)
+        runtime_count = sum(1 for t in texts if t.format_type == "typed" and t.source_file in runtime
+                            and not unity_typed.is_joined(t))
         if not pack and (not texts or runtime or (info.runtime == "IL2CPP" and not scenario_in_files)):
             import bepinex_installer
             installed = is_bepinex_installed(info.root)
@@ -2842,6 +2843,11 @@ class CapriBridge:
                 raise UserError("Metinler dosyalarda açık değil; BepInEx olmadan çevrilemez. İstersen çeviriyi yeniden başlatıp izin ver.")
             if runtime and not use_bridge:
                 self._log(f"Uyarı: {_n(runtime_count)} metin yerinde yazılamayan pakette; XUnity olmadan İngilizce kalır.")
+        # Değişkenle birleşen satır taslakları ("{0}... yardım eder misin?") yalnızca XUnity'ye yazılır
+        templates = unity_typed.joined_templates(texts)
+        if templates and not use_bridge:
+            texts = [t for t in texts if not unity_typed.is_joined(t)]
+            unique = [u for u in unique if u not in templates or u in (pack.values if pack else ())]
         if self._want_backup(game):
             from engine_unity import localization_outputs
             files = {info.root / t.source_file for t in texts if t.format_type == "tsv_file"}
@@ -2887,7 +2893,8 @@ class CapriBridge:
             if not is_bepinex_installed(info.root):
                 self._status("BepInEx ve XUnity.AutoTranslator kuruluyor…")
                 bepinex_installer.install(info.root, runtime=info.runtime, log=self._log)
-            written += sync_cache_to_bepinex(info.root, translations, target_lang=s["target"], log=self._log)
+            written += sync_cache_to_bepinex(info.root, translations, target_lang=s["target"], log=self._log,
+                                             templates=templates)
             generate_bepinex_autotranslator_config(info.root, target_lang=s["target"], source_lang=s["source"], log=self._log)
             if not written:
                 game["result_note"] = "BepInEx kuruldu. Oyunu açınca metinler yakalanır; çevrilecek satırlar oyunu oynadıkça oluşur."
