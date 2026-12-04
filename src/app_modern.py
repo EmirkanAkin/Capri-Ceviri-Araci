@@ -1550,18 +1550,24 @@ class CapriBridge:
         return project
 
     def _bind_drop(self) -> None:
-        """WebView2 bırakılan dosyaların tam yolunu yalnızca 'drop' dinleyicisi varsa verir."""
-        from webview.dom import DOMEventHandler
+        """Bırakılan dosyaların tam yolları: arayüz dosyaları WebView2'nin "FilesDropped" kanalıyla gönderir, pywebview
+        yolları yalnızca bir bırakma dinleyicisi kayıtlıysa saklar. pywebview'in DOM olay dinleyicisi kullanılmaz: her
+        dragover / drop olayını sayfa ağacıyla birlikte JSON'a çevirip gönderdiği için bırakma onlarca saniye sürüyordu."""
+        from webview.dom import _dnd_state
+        _dnd_state["num_listeners"] = max(1, _dnd_state.get("num_listeners", 0))
 
-        def on_drop(event: Dict[str, Any]) -> None:
-            files = (event.get("dataTransfer") or {}).get("files") or []
-            paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
-            if paths:
-                self._ui.emit("dropped", paths)
-
-        document = self._window.dom.document
-        document.events.dragover += DOMEventHandler(lambda e: None, True, False)
-        document.events.drop += DOMEventHandler(on_drop, True, False)
+    def dropped_paths(self, names: List[str]) -> List[str]:
+        """Arayüzün bıraktığı dosya adlarının tam yolları (FilesDropped kanalından, sırayla; her yol bir kez verilir)."""
+        from webview.dom import _dnd_state
+        stored, found = _dnd_state["paths"], []
+        for name in names or []:
+            for i, (base, full) in enumerate(stored):
+                if base == name:
+                    found.append(full)
+                    del stored[i]
+                    break
+        stored.clear()          # eşlenmeyen eski yollar sonraki bırakmaya karışmasın
+        return found
 
     def remove_project(self, path: str) -> bool:
         self._library.remove(path)

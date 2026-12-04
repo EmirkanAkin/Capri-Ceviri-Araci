@@ -129,3 +129,49 @@ def test_shortening_edits_may_change_line_breaks_but_not_tags():
     assert edits == {src: "Kısa satır, ikinci kısım [name]."}
     assert quality_edit_pairs([src], {src: draft}, lambda system, user: next(replies), log=lambda s: None,
                               issues=issue) == {}, "etiketi düşüren öneri alınmaz"
+
+
+def _tiny_font(widths: dict, upm: int = 1000) -> bytes:
+    """En küçük TrueType: {karakter: ilerleme} (cmap biçim 4, hmtx)."""
+    import struct
+    chars = sorted(widths)
+    advances = [upm // 2] + [widths[c] for c in chars]
+    head = bytearray(54)
+    struct.pack_into(">H", head, 18, upm)
+    hhea = bytearray(36)
+    struct.pack_into(">H", hhea, 34, len(advances))
+    hmtx = b"".join(struct.pack(">Hh", a, 0) for a in advances)
+    ends = [ord(c) for c in chars] + [0xFFFF]
+    starts = list(ends)
+    deltas = [(i + 1 - ord(c)) & 0xFFFF for i, c in enumerate(chars)] + [1]
+    seg = len(ends)
+    sub = struct.pack(">HHHHHHH", 4, 16 + 8 * seg, 0, 2 * seg, 0, 0, 0)
+    sub += struct.pack(f">{seg}H", *ends) + b"\0\0" + struct.pack(f">{seg}H", *starts)
+    sub += struct.pack(f">{seg}H", *deltas) + struct.pack(f">{seg}H", *([0] * seg))
+    cmap = struct.pack(">HHHHI", 0, 1, 3, 1, 12) + sub
+    tables = [(b"cmap", cmap), (b"head", bytes(head)), (b"hhea", bytes(hhea)), (b"hmtx", hmtx)]
+    out = struct.pack(">IHHHH", 0x00010000, len(tables), 0, 0, 0)
+    offset = 12 + 16 * len(tables)
+    body = b""
+    for tag, data in tables:
+        out += struct.pack(">4sIII", tag, 0, offset + len(body), len(data))
+        body += data + b"\0" * (-len(data) % 4)
+    return out + body
+
+
+def test_rpgm_lines_are_measured_with_the_games_own_font(tmp_path):
+    fonts, data = tmp_path / "fonts", tmp_path / "data"
+    fonts.mkdir()
+    data.mkdir()
+    (fonts / "Narrow.ttf").write_bytes(_tiny_font({"i": 250, "W": 1000, " ": 250}))
+    (fonts / "gamefont.css").write_text('@font-face { font-family: GameFont; src: url("Narrow.ttf"); }', encoding="utf-8")
+    measure = tf.rpgm_measure(data, "mv")
+    assert measure("iiii") == 2 and measure("WW") == 4, "yarım genişlik birimi: 1 = yazı boyunun yarısı"
+    assert measure("ğ") == 1, "yazı tipinde olmayan harf eş aralıklı sayılır"
+    assert tf.rpgm_measure(tmp_path / "yok" / "data", "mv") is tf.char_units, "yazı tipi yoksa kestirim"
+    width = lambda t: tf.rpgm_width(t, measure)
+    src = ["i" * 70]                       # orantılı yazı tipinde dar: 35 birim, pencere 40
+    tr = "W" * 8 + " " + "W" * 8 + " " + "W" * 8
+    pages = tf.layout_message(src, tr, 40, 4, width)
+    assert pages == [["W" * 8 + " " + "W" * 8, "W" * 8]], "kaynak sığıyor; taşan çeviri bölünür"
+    assert tf.layout_message(src, tr, 40, 4) == [[tr]], "eş aralıklı kestirim kaynağı taşıyor sanar, bölmez"

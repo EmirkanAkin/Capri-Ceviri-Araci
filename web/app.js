@@ -120,7 +120,6 @@ const HANDLERS = {
   gpu_opt: (g) => { S.gpuOpt = g; S.gpuBusy = false; renderGpu(); renderEngineCard(); },
   ocr: (o) => { S.ocr = o; renderOcr(); renderEngineCard(); },
   ocr_history: (item) => { S.ocrHistory = [item, ...(S.ocrHistory || [])].slice(0, 50); renderOcrHistory(); },
-  dropped: (paths) => handleDropped(paths),
 };
 window.OT = { receive(events) { for (const { e, d } of events) if (HANDLERS[e]) HANDLERS[e](d); } };
 
@@ -1967,7 +1966,16 @@ function setDropzone(show) {
 document.addEventListener("dragenter", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { dragDepth += 1; setDropzone(true); } });
 document.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) setDropzone(false); });
 document.addEventListener("dragover", (e) => e.preventDefault());
-document.addEventListener("drop", (e) => { e.preventDefault(); dragDepth = 0; setDropzone(false); });
+// Bırakılan dosyaların tam yolu: dosyalar WebView2'nin dosya kanalıyla gönderilir, Python adlarına göre eşler.
+// (pywebview'in DOM olay dinleyicisi her olayı sayfa ağacıyla birlikte JSON'a çevirdiği için çok yavaştı.)
+document.addEventListener("drop", (e) => {
+  e.preventDefault(); dragDepth = 0; setDropzone(false);
+  const files = e.dataTransfer && e.dataTransfer.files;
+  const bridge = window.chrome && window.chrome.webview;
+  if (!files || !files.length || !bridge || !bridge.postMessageWithAdditionalObjects) return;
+  bridge.postMessageWithAdditionalObjects("FilesDropped", files);
+  call("dropped_paths", [...files].map((f) => f.name)).then((paths) => { if (paths && paths.length) handleDropped(paths); });
+});
 
 async function handleDropped(paths) {
   const path = paths[0];

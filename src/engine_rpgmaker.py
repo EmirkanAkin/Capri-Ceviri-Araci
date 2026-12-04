@@ -733,9 +733,11 @@ def message_translation(lines: List[str], translations: Dict[str, str]) -> Optio
     return "\n".join(p or line for p, line in zip(parts, lines)) if any(parts) else None
 
 
-def _write_message(slot, translations: Dict[str, str], units: Dict[str, int], rows: int) -> Tuple[int, bool]:
+def _write_message(slot, translations: Dict[str, str], units: Dict[str, int], rows: int,
+                   width=None) -> Tuple[int, bool]:
     """Bütün olarak çevrilen mesajı yazar: pencereye göre satırlara bölünür, sığmayan satırlar aynı ayarlarla (yüz,
-    ad, konum) açılan yeni mesaj sayfasına geçer. (yazılan satır sayısı, sayfa / satır düzeni değişti mi)."""
+    ad, konum) açılan yeni mesaj sayfasına geçer. (yazılan satır sayısı, sayfa / satır düzeni değişti mi).
+    width: oyunun yazı tipiyle ölçen satır genişliği işlevi."""
     commands, (a, b) = slot.holder, slot.key
     sources = [commands[k]["parameters"][0] for k in range(a, b)]
     target = message_translation(sources, translations)
@@ -743,7 +745,7 @@ def _write_message(slot, translations: Dict[str, str], units: Dict[str, int], ro
         return 0, False
     code, head = commands[a]["code"], commands[a - 1]
     pages = text_fit.layout_message(sources, target, units["face" if slot.face else "plain"],
-                                    rows if code == 401 else 0)
+                                    rows if code == 401 else 0, width)
     indent = commands[a].get("indent", head.get("indent", 0))
     block: list = []
     for n, page in enumerate(pages):
@@ -795,7 +797,11 @@ def write_translations_mv_mz(
     reverse = rpgm_slots.reverse_map(translations)
     cat = rpgm_plugin_meta.catalog(data_dir)
     engine = "mz" if (data_dir.parent / "js" / "rmmz_core.js").is_file() else "mv"
-    units = text_fit.rpgm_line_units(data_dir, engine, _message_lines(data_dir))
+    measure = text_fit.rpgm_measure(data_dir, engine)          # oyunun yazı tipiyle (orantılı yazı tipleri dar)
+
+    def width(text: str) -> int:
+        return text_fit.rpgm_width(text, measure)
+    units = text_fit.rpgm_line_units(data_dir, engine, _message_lines(data_dir), width)
     rows = text_fit.rpgm_message_rows(data_dir)
     commands = MvCommands(data_dir, cat)
     for json_file in sorted(data_dir.glob("*.json")):
@@ -838,7 +844,7 @@ def write_translations_mv_mz(
                     slot.holder[slot.key] = _title_case(new, language) if slot.title else new
                     changed += 1
         for slot in messages:
-            hits, relaid = _write_message(slot, translations, units, rows)
+            hits, relaid = _write_message(slot, translations, units, rows, width)
             changed += hits
             reflowed += relaid
         reverted = rpgm_slots.revert_stray(data, kept, reverse)

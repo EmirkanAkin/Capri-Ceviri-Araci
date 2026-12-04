@@ -4,7 +4,8 @@ Capri — Metin kutusuna sığma denetimi
 Türkçe (ve çoğu dil) İngilizceden %20-30 uzun olabilir. Bazı motorlar uzun satırı kesip atar:
 
 * **RPG Maker MV/MZ:** her "Metin göster" (401) satırı mesaj penceresinde tek satırdır; sığmayan kısım görünmez.
-  Varsayılan yazı tipi (M+ 1m) eş aralıklıdır, yani genişlik karakter sayısıyla iyi kestirilir. Pencere genişliği
+  Genişlik oyunun yazı tipi dosyasındaki harf genişlikleriyle ölçülür (font_measure; varsayılan M+ 1m eş aralıklıdır,
+  orantılı yazı tiplerinde karakter sayısı satırı olduğundan geniş gösterir). Pencere genişliği
   System.json (MZ) ve Community_Basic eklentisinden (MV), yüz görseli olan mesajlarda yüzün kapladığı yer düşülerek
   hesaplanır.
 * **Ren'Py:** satırlar kendiliğinden kaydırılır; taşma dikeydir (metin kutusuna sığmayan satır sayısı). gui.rpy'deki
@@ -41,13 +42,138 @@ def char_units(text: str) -> int:
     return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text if ch not in "\r\n")
 
 
-def rpgm_width(text: str) -> int:
+def rpgm_width(text: str, measure=None) -> int:
+    """measure: satır genişliği işlevi (varsayılan char_units; oyunun yazı tipi okunduysa font_measure)."""
     def code(match: re.Match) -> str:
         name = (match.group(1) or "").upper()
         return "x" * _RPGM_WIDE_CODES.get(name, 0)
     plain = _RPGM_CODE.sub(code, text)
     plain = _RPGM_PLUGIN_TAG.sub("", plain)
-    return max((char_units(part) for part in plain.split("\n")), default=0)
+    return max(((measure or char_units)(part) for part in plain.split("\n")), default=0)
+
+
+# ── Yazı tipi ölçüsü (TTF / OTF / WOFF) ──────────────────────────────────────────
+def _font_tables(data: bytes) -> Dict[bytes, bytes]:
+    """Yazı tipi dosyasının tabloları {etiket: içerik}; WOFF (1) tabloları açılır. Desteklenmeyen biçim: {}."""
+    import struct
+    import zlib
+    tables: Dict[bytes, bytes] = {}
+    if data[:4] == b"wOFF":
+        count = struct.unpack_from(">H", data, 12)[0]
+        for i in range(count):
+            tag, offset, comp, orig, _sum = struct.unpack_from(">4sIIII", data, 44 + 20 * i)
+            raw = data[offset:offset + comp]
+            tables[tag] = zlib.decompress(raw) if comp < orig else raw
+    elif data[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+        count = struct.unpack_from(">H", data, 4)[0]
+        for i in range(count):
+            tag, _sum, offset, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
+            tables[tag] = data[offset:offset + length]
+    return tables
+
+
+def _font_advances(data: bytes) -> Optional[Dict[int, float]]:
+    """{kod noktası: ilerleme genişliği (em)} — cmap (biçim 4 / 12) ve hmtx tablolarından."""
+    import struct
+    t = _font_tables(data)
+    if not all(k in t for k in (b"head", b"hhea", b"hmtx", b"cmap")):
+        return None
+    upm = struct.unpack_from(">H", t[b"head"], 18)[0] or 1000
+    metrics = struct.unpack_from(">H", t[b"hhea"], 34)[0]
+    hmtx = t[b"hmtx"]
+    advances = [struct.unpack_from(">H", hmtx, 4 * i)[0] for i in range(min(metrics, len(hmtx) // 4))]
+    if not advances:
+        return None
+    cmap = t[b"cmap"]
+    subtables = {}
+    for i in range(struct.unpack_from(">H", cmap, 2)[0]):
+        platform, encoding, offset = struct.unpack_from(">HHI", cmap, 4 + 8 * i)
+        subtables[(platform, encoding)] = offset
+    glyphs: Dict[int, int] = {}
+    for key in ((3, 10), (0, 4), (0, 6), (3, 1), (0, 3), (0, 1), (0, 0)):
+        offset = subtables.get(key)
+        if offset is None:
+            continue
+        fmt = struct.unpack_from(">H", cmap, offset)[0]
+        if fmt == 12:
+            groups = struct.unpack_from(">I", cmap, offset + 12)[0]
+            for g in range(groups):
+                start, end, first = struct.unpack_from(">III", cmap, offset + 16 + 12 * g)
+                for cp in range(start, min(end, start + 0x10000) + 1):
+                    glyphs[cp] = first + cp - start
+        elif fmt == 4:
+            segs = struct.unpack_from(">H", cmap, offset + 6)[0] // 2
+            ends = offset + 14
+            starts, deltas, ranges = ends + 2 * segs + 2, ends + 4 * segs + 2, ends + 6 * segs + 2
+            for s in range(segs):
+                end, start = struct.unpack_from(">H", cmap, ends + 2 * s)[0], struct.unpack_from(">H", cmap, starts + 2 * s)[0]
+                delta, rng = struct.unpack_from(">h", cmap, deltas + 2 * s)[0], struct.unpack_from(">H", cmap, ranges + 2 * s)[0]
+                for cp in range(start, min(end, 0xFFFE) + 1):
+                    if rng:
+                        at = ranges + 2 * s + rng + 2 * (cp - start)
+                        gid = struct.unpack_from(">H", cmap, at)[0] if at + 2 <= len(cmap) else 0
+                        gid = (gid + delta) & 0xFFFF if gid else 0
+                    else:
+                        gid = (cp + delta) & 0xFFFF
+                    if gid:
+                        glyphs.setdefault(cp, gid)
+        else:
+            continue
+        if glyphs:
+            break
+    if not glyphs:
+        return None
+    last = advances[-1]
+    return {cp: (advances[g] if g < len(advances) else last) / upm for cp, g in glyphs.items()}
+
+
+def font_measure(path: Path):
+    """Yazı tipinin gerçek harf genişlikleriyle satır genişliği işlevi (yarım genişlik karakter birimi: 1 birim =
+    yazı boyunun yarısı, yani eş aralıklı yazı tipinde char_units ile aynı). Yazı tipinde olmayan harf (tarayıcı yedek
+    yazı tipiyle çizer) eş aralıklı sayılır. Okunamazsa None."""
+    try:
+        advances = _font_advances(Path(path).read_bytes())
+    except Exception:         # okunamayan, bozuk ya da desteklenmeyen dosya: kestirime dönülür
+        return None
+    if not advances:
+        return None
+
+    def measure(text: str) -> int:
+        total = 0.0
+        for ch in text:
+            if ch in "\r\n":
+                continue
+            em = advances.get(ord(ch))
+            total += 2 * em if em is not None else (2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1)
+        return math.ceil(total - 1e-6)
+    return measure
+
+
+_CSS_FONT_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)")
+
+
+def rpgm_font_file(data_dir: Path, engine_type: str) -> Optional[Path]:
+    """Mesaj penceresinin yazı tipi dosyası: MV fonts/gamefont.css, MZ System.json (advanced.mainFontFilename)."""
+    fonts = Path(data_dir).parent / "fonts"
+    name = ""
+    if engine_type == "mz":
+        system = _read_json(Path(data_dir) / "System.json") or {}
+        advanced = system.get("advanced") if isinstance(system.get("advanced"), dict) else {}
+        name = str(advanced.get("mainFontFilename") or "mplus-1m-regular.woff")
+    else:
+        try:
+            match = _CSS_FONT_URL.search((fonts / "gamefont.css").read_text(encoding="utf-8-sig", errors="replace"))
+        except OSError:
+            match = None
+        name = match.group(1) if match else ""
+    path = fonts / name if name else None
+    return path if path and path.is_file() else None
+
+
+def rpgm_measure(data_dir: Path, engine_type: str):
+    """RPG Maker MV/MZ: oyunun yazı tipiyle ölçen genişlik işlevi; yazı tipi okunamazsa char_units."""
+    path = rpgm_font_file(data_dir, engine_type)
+    return (font_measure(path) if path else None) or char_units
 
 
 def renpy_width(text: str) -> int:
@@ -262,22 +388,24 @@ def _pages(count: int, rows: int) -> int:
     return -(-count // rows) if rows else 1
 
 
-def layout_message(sources: list, target: str, limit: int, rows: int) -> list:
+def layout_message(sources: list, target: str, limit: int, rows: int, width=None) -> list:
     """Bütün olarak çevrilen bir mesajın satırları, sayfalara bölünmüş: [[satır, …], …]. Mesaj penceresi kendiliğinden
     kaydırmaz: çevirinin satır sonları korunur, pencereyi aşan satır kelime sınırından bölünür; satırlar pencereye
     sığmazsa yeni sayfa açılır (rows=0: kayan yazı, sayfa yok). Kaynağın en geniş satırı ölçülen sınırı biraz aşıyorsa
     o genişlik sığıyordur (yazar denemiştir) ve mesajın sınırı odur; çok aşıyorsa oyun belki kendisi kaydırıyordur ve
-    satırlar ancak sayfa sayısı artmıyorsa bölünür. <WordWrap> kullanılıyorsa genişliğe dokunulmaz."""
+    satırlar ancak sayfa sayısı artmıyorsa bölünür. <WordWrap> kullanılıyorsa genişliğe dokunulmaz.
+    width: satır genişliği işlevi (varsayılan rpgm_width; oyunun yazı tipiyle ölçmek için rpgm_measure ile)."""
+    width = width or rpgm_width
     lines = target.replace("\r\n", "\n").split("\n")
     rows = max(rows, len(sources)) if rows else 0          # kaynak daha çok satır gösteriyorsa pencere ona göredir
-    widest = max((rpgm_width(s) for s in sources), default=0)
+    widest = max((width(s) for s in sources), default=0)
     if 0 < limit < widest <= limit * SELF_WRAP_MARGIN:
         limit = widest
     tagged = limit <= 0 or any(WRAP_TAGS.search(s) for s in sources)
-    if not tagged and any(rpgm_width(ln) > limit for ln in lines):
-        kept = [part for ln in lines for part in (_break_line(ln, limit, rpgm_width) if rpgm_width(ln) > limit else [ln])]
+    if not tagged and any(width(ln) > limit for ln in lines):
+        kept = [part for ln in lines for part in (_break_line(ln, limit, width) if width(ln) > limit else [ln])]
         if rows and len(lines) > 1:                        # baştan akıtmak daha az sayfa tutuyorsa o seçilir
-            flowed = _break_line(" ".join(ln.strip() for ln in lines if ln.strip()), limit, rpgm_width)
+            flowed = _break_line(" ".join(ln.strip() for ln in lines if ln.strip()), limit, width)
             if _pages(len(flowed), rows) < _pages(len(kept), rows):
                 kept = flowed
         # Kaynak pencereyi çok aşıyorsa oyun belki kendisi kaydırıyordur: bölmek o zaman da zararsızdır, yeter ki
@@ -319,12 +447,12 @@ def split_even(text: str, count: int, width=None) -> list:
     return lines
 
 
-def rpgm_line_units(data_dir: Path, engine_type: str, lines: Iterable[Tuple[str, bool]]) -> Dict[str, int]:
+def rpgm_line_units(data_dir: Path, engine_type: str, lines: Iterable[Tuple[str, bool]], width=None) -> Dict[str, int]:
     """Bir satıra sığan birim: motor ayarlarından hesaplanan ile oyunun kendi satırlarının %98'lik genişliğinin
     küçüğü. Mesaj penceresini daraltan eklentiler ve farklı yazı tipleri hesaba katılamaz; ama yazar kaynak satırları
     pencereye sığdırdığı için kaynak satırların genişliği gerçek pencerenin güvenli bir alt sınırıdır.
     lines: (kaynak 401 satırı, yüz görseli var mı). Pencere ölçüleri eklenti kodundan okunduysa (window_overrides)
-    hesaplanan değer kesindir."""
+    hesaplanan değer kesindir. width: satır genişliği işlevi (varsayılan rpgm_width)."""
     units = rpgm_message_units(data_dir, engine_type)
     custom = window_overrides(data_dir)
     if custom.get("windowWidth") or custom.get("standardFontSize"):
@@ -332,7 +460,7 @@ def rpgm_line_units(data_dir: Path, engine_type: str, lines: Iterable[Tuple[str,
     widths: Dict[bool, list] = {False: [], True: []}
     for text, face in lines:
         if text.strip() and not WRAP_TAGS.search(text):
-            widths[bool(face)].append(rpgm_width(text))
+            widths[bool(face)].append((width or rpgm_width)(text))
     out = dict(units)
     for face, key in ((False, "plain"), (True, "face")):
         if len(widths[face]) >= 30:
@@ -463,4 +591,5 @@ def load_limits(path: Path) -> Dict[str, int]:
 
 __all__ = ["char_units", "rpgm_width", "renpy_width", "rpgm_message_units", "rpgm_limits", "renpy_box",
            "renpy_dialogue_units", "renpy_limits", "overflowing", "too_long", "describe",
-           "save_limits", "load_limits", "WRAP_TAGS", "rpgm_message_rows", "layout_message", "fit_lines", "split_even", "rpgm_line_units", "wolf_width", "wrap_budgets", "wrap_text", "WIDTH_FUNCS"]
+           "save_limits", "load_limits", "WRAP_TAGS", "rpgm_message_rows", "layout_message", "fit_lines", "split_even", "rpgm_line_units", "wolf_width", "wrap_budgets", "wrap_text", "WIDTH_FUNCS",
+           "font_measure", "rpgm_font_file", "rpgm_measure"]

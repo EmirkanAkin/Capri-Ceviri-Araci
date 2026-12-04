@@ -21,32 +21,17 @@ def test_open_dropped_folder_exe_and_invalid(tmp_path, monkeypatch):
     assert len(analyzed) == 2
 
 
-def test_drop_event_emits_paths(tmp_path, monkeypatch):
+def test_dropped_paths_come_from_the_file_channel_without_dom_listeners(tmp_path, monkeypatch):
+    from webview.dom import _dnd_state
     bridge = make_bridge(tmp_path, monkeypatch)
-    handlers = {}
-
-    class Events:
-        def __getattr__(self, name):
-            class Slot:
-                def __iadd__(slot, handler):
-                    handlers[name] = handler
-                    return slot
-            return Slot()
-
-    class Doc:
-        events = Events()
-
-    class Dom:
-        document = Doc()
-
-    class Win:
-        dom = Dom()
-
-    bridge._window = Win()
+    monkeypatch.setitem(_dnd_state, "num_listeners", 0)
+    monkeypatch.setitem(_dnd_state, "paths", [])
     bridge._bind_drop()
-    callback = handlers["drop"]._DOMEventHandler__callback
-    callback({"dataTransfer": {"files": [{"name": "Game", "pywebviewFullPath": "C:\\Games\\Game"}]}})
-    assert ("dropped", ["C:\\Games\\Game"]) in bridge._ui.events
+    assert _dnd_state["num_listeners"] >= 1, "pywebview bırakılan yolları ancak dinleyici varsa saklar"
+    _dnd_state["paths"] += [("Game.exe", "C:/Games/A/Game.exe"), ("Old", "C:/Old")]
+    assert bridge.dropped_paths(["Game.exe"]) == ["C:/Games/A/Game.exe"]
+    assert _dnd_state["paths"] == [], "eşlenmeyen eski yollar sonraki bırakmaya karışmaz"
+    assert bridge.dropped_paths(["Game.exe"]) == []
 
 
 # ── OCR çoklu monitör ────────────────────────────────────────────────────────

@@ -26,6 +26,11 @@
   satır düzenine bölünüyor; etiket, köşeli başlık ve noktalı satırlar ayrı kalıyor.
 
 ### RPG Maker
+- **Satırlar oyunun kendi yazı tipiyle ölçülüyor (MV/MZ).** Pencere genişliği eskiden her harfi yazı boyunun
+  yarısı sayarak kestiriliyordu; orantılı yazı tipli oyunlarda kaynak satırlar pencereyi aşıyormuş gibi görünüyor,
+  Capri de oyunun kendisi kaydırdığını sanıp uzayan çeviriyi bölmüyordu (çeviri pencereden taşıyordu). Artık oyunun
+  yazı tipi dosyası (TTF / OTF / WOFF; MV gamefont.css, MZ System.json) okunuyor ve her harfin gerçek genişliği
+  kullanılıyor; dosya okunamazsa eski kestirime dönülüyor.
 - **Mesajlar tek birim.** MV / MZ'de bir mesajın satırları (101 + 401, kayan yazı 105 + 405), XP / VX / VX Ace'te mesaj
   satırları birlikte çevriliyor; satırlara bölünmüş cümleler parça parça çevrilmiyor. Yazarken çeviri MV / MZ'de pencere
   genişliğine göre satırlara ve gerekirse yeni sayfalara bölünüyor; satır sayısı değişemeyen XP / VX / VX Ace'te satırlara
@@ -58,6 +63,9 @@
   "İncelenmelileri düzelt" ile kısaltılabiliyor. Kısaltma önerileri satır sonu farkı yüzünden reddedilmiyor.
 
 ### Arayüz
+- **Sürükle-bırakla oyun ekleme anında.** Bırakılan dosyanın yolu pywebview'in DOM olay dinleyicisiyle alınıyordu; bu
+  dinleyici sürükleme boyunca her olayı sayfanın bütün öğe ağacıyla birlikte JSON'a çevirip gönderdiği için oyun ancak
+  45-50 saniye sonra açılıyordu. Artık yalnızca bırakılan dosyalar WebView2'nin dosya kanalıyla gönderiliyor.
 - **Tanıtım turu:** hedef öğe sonradan büyüdüğünde ya da sayfa geçişi bittiğinde vurgu çerçevesi öğeyi izliyor.
 
 ### Metin bulma
