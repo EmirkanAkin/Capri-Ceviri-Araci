@@ -118,3 +118,59 @@ def test_vxace_message_is_one_unit_and_keeps_its_line_count(tmp_path):
              .get("@list").items[1:3]]
     assert len(lines) == 2 and " ".join(lines).split() == ("Seni sabahtan beri bekliyorum, nerede kaldın, çok merak "
                                                          "ettim ve endişelendim artık.").split()
+
+
+def test_suffix_errors_follow_vowel_harmony():
+    assert tc.suffix_errors("Hepsini yutiyor!") == ["yutiyor"]
+    assert tc.suffix_errors("Bu çok görünuyor.") == ["görünuyor"]
+    assert tc.suffix_errors("Kötü mi?") and tc.suffix_errors("Bu çok mi önemli?")
+    assert tc.suffix_errors("Gelecek misın?"), "sorunun kendi ekleri karışık"
+    for fine in ("Geliyor musun?", "Yutuyor.", "On saat mi?", "Kabul mü?", "Doktor Smith burada mı?", "NASA mı?",
+                 "Ne yapıyorsun?", "Güzel mi?"):
+        assert tc.suffix_errors(fine) == [], fine
+
+
+def test_vocabulary_flags_one_off_corruptions_of_common_words():
+    lines = ["Araba burada.", "Bu araba hızlı.", "Arabanın rengi ne?"] + ["Yeni araba aldım."] * 12 \
+        + ["Marianne nerede?", "Bu Marianne için.", "Dün Marianne geldi.", "Sonra Marianne gitti."]
+    vocab = tc.Vocabulary(lines)
+    assert vocab.odd_words("Where is the car?", "Ereba nerede? Bu ereba hızlı.") == ["ereba"]
+    assert vocab.odd_words("Ask her.", "Bunu Merianne için sor.") == ["Merianne"]
+    assert vocab.odd_words("I drank coffee.", "Kahve içtim, araba geldi.") == []
+    assert vocab.odd_words("Ask Merianne's mother.", "Bunu Merianne'nin annesine sor.") == [], "kaynakta geçen ad"
+    assert tc.Vocabulary(lines, "de").odd_words("car", "Ereba ereba") == [], "uyum yalnızca Türkçede ölçülür"
+
+
+def test_changed_names_and_retry_choice():
+    assert tc.changed_names("Wait for me, Marianne!", "Beni bekle, Merianne!") == ["Merianne"]
+    assert tc.changed_names("Skip Mode", "Atlama Modu") == [], "başlık düzeni ad sayılmaz"
+    assert tc.changed_names("We went to Ukraine.", "Ukrayna'ya gittik.",
+                            tc.Vocabulary(["Ukrayna güzel.", "Ukrayna uzak."])) == [], "oyunda yerleşik karşılık"
+    assert tc.garbled("Wait for me, Marianne!", "Beni bekle, Merianne! Kötü mi?") == ["Merianne", "Kötü mi"]
+    assert tc.better_retry("Swallow it all!", "Hepsini yutiyor!", "Hepsini yutuyor!") == "Hepsini yutuyor!"
+    assert tc.better_retry("Swallow it all!", "Hepsini yutiyor!", "Hepsini yutuyorけど!") == "Hepsini yutiyor!"
+    assert tc.better_retry("Swallow it all!", "Hepsini yutiyor!", "Hepsini yutiyor!") == "Hepsini yutiyor!"
+
+
+def test_gemini_asks_again_for_lines_with_garbled_words(tmp_path, monkeypatch):
+    calls = []
+
+    def urlopen(req, timeout):
+        model = req.full_url.split("models/")[1].split(":")[0]
+        items = json.loads(json.loads(req.data)["contents"][0]["parts"][0]["text"].split("liste:\n", 1)[1])
+        calls.append((model, list(items)))
+        out = [("Hepsini yutiyor!" if model == "model-a" else "Hepsini yutuyor!") if "Swallow" in s else f"TR {s}"
+               for s in items]
+        return _Resp(json.dumps({"candidates": [{"content": {"parts": [{"text": json.dumps(out)}]}}]}).encode())
+
+    monkeypatch.setattr(engine_renpy.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(engine_renpy, "load_gemini_api_keys", lambda: ["k1"])
+    monkeypatch.setattr(engine_renpy, "fast_gemini_models", lambda order, preferred="auto": ["model-a", "model-b"])
+    monkeypatch.setattr(engine_renpy, "_write_cache_file", lambda *a, **k: None)
+    monkeypatch.setattr(tc, "_path", tmp_path / "q.json")
+    monkeypatch.setattr(tc, "_health", {})
+    cache = {}
+    engine_renpy.translate_with_gemini(["Swallow it all!", "Good morning."], cache, tmp_path / "c.json", "k1",
+                                       log=lambda s: None)
+    assert cache["Swallow it all!"] == "Hepsini yutuyor!"
+    assert calls[1] == ("model-b", ["Swallow it all!"]), "yalnızca bozuk satır, başka modelle"

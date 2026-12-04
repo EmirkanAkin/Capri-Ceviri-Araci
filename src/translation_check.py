@@ -16,7 +16,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 # Hedef dilin kendi alfabesi sayılmayan yazı sistemleri
 _SCRIPTS = {
@@ -64,6 +64,255 @@ def problem(source: str, target: str, target_lang: str = "tr") -> str:
 
 
 SOURCE_LANGUAGE = "kaynak dilde kalmış"
+
+
+# ── Bozulmuş sözcükler ("Araba" → "Ereba") ──────────────────────────────────────
+# Modeller ara sıra bir sözcüğü bir iki harf değiştirip var olmayan bir sözcüğe çevirir. Sözlük olmadan da iki kesin
+# işaret var: (1) kaynakta olduğu gibi kalması gereken bir ad hedefte bir iki harfi değişmiş hâlde duruyor; (2) oyunun
+# çevirilerinde sık geçen bir sözcüğün tek seferlik, bir iki harfi farklı bir eşi çıkıyor. İşaretlenen satır bir kez
+# daha çevrilir; yeni çeviri bu sözcüğü taşımıyorsa o alınır, yoksa ilk çeviri kalır (satır hiçbir zaman kaynakta
+# bırakılmaz).
+_LETTERS = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
+_SENTENCE_END = set(".!?…:;\"“”«»—–-([*#~>")
+# Harf çevirisi (transliterasyon) farkı bozulma değildir: Doctor → Doktor, Philip → Filip
+_PHONETIC = (("ph", "f"), ("th", "t"), ("ck", "k"), ("qu", "kv"), ("c", "k"), ("q", "k"), ("w", "v"), ("x", "ks"),
+             ("y", "i"), ("j", "c"), ("ı", "i"), ("ğ", "g"), ("ş", "s"), ("ç", "c"), ("ö", "o"), ("ü", "u"),
+             ("é", "e"), ("è", "e"))
+
+
+def _lower(word: str) -> str:
+    return word.replace("I", "ı").replace("İ", "i").lower()
+
+
+def _phonetic(word: str) -> str:
+    word = _lower(word)
+    for a, b in _PHONETIC:
+        word = word.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+def _stem(word: str) -> str:
+    return re.split(r"['’]", word, 1)[0]
+
+
+def _distance(a: str, b: str, limit: int) -> int:
+    """Levenshtein uzaklığı; limit aşılınca limit + 1."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0], best = row[0], i, i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+            best = min(best, row[j])
+        if best > limit:
+            return limit + 1
+    return row[-1]
+
+
+def _words(text: str) -> List[Tuple[str, bool]]:
+    """(sözcük, cümle başında mı). Noktalamayla bitmeyen başlık biçimli satırlarda ("Makyaj Seti", "Skip Mode") her
+    sözcük baş sayılır; büyük harfle bağıran sözcükler ("YAPAMAM") hiç alınmaz."""
+    plain = _CODE.sub(" ", text)
+    found = [(m.group(0), plain[:m.start()].rstrip()) for m in _LETTERS.finditer(plain)]
+    title = (len(found) >= 2 and not plain.rstrip().endswith((".", "!", "?", "…"))
+             and sum(w[:1].isupper() for w, _b in found) * 5 >= len(found) * 3)
+    return [(w, title or not before or before[-1] in _SENTENCE_END) for w, before in found
+            if not (len(w) > 1 and w.isupper())]
+
+
+def _close(a: str, b: str) -> bool:
+    """a, b'nin bozulmuş eşi olabilir mi: bir iki harf farklı, biri öbürünün eki değil, harf çevirisi farkı değil."""
+    la, lb = _lower(a), _lower(b)
+    if la == lb or la.startswith(lb) or lb.startswith(la) or _phonetic(a) == _phonetic(b):
+        return False
+    shortest = min(len(la), len(lb))
+    if shortest < 4:
+        return False
+    limit = 1 if shortest < 6 else 2
+    return 0 < _distance(la, lb, limit) <= limit
+
+
+def _interjection(word: str) -> bool:
+    """Ünlem / uzatma ("Ohhh", "Heeeey", "Mmhpp"): modeller bunları serbestçe yazar, bozulma sayılmaz."""
+    low = _lower(word)
+    return bool(re.search(r"(.)\1\1", low)) or len(re.sub(r"(.)\1+", r"\1", low)) <= 3 or not re.search(r"[aeıioöuü]", low)
+
+
+_FRONT, _BACK = set("eiöü"), set("aıou")
+# Ünlü uyumuna uymayan ekler ("-yor", "-ken", "-ki", "-leyin"): uyum ekten önceki kısma bakılarak ölçülür ("-iyor"un
+# bağlantı ünlüsü kökle uyumludur: "yutuyor" doğru, "yutiyor" bozuk)
+_FIXED_SUFFIX = re.compile(r"(?:yor\w*|ken|ki|leyin|daki|deki|taki|teki)$")
+
+
+def _harmonic(word: str) -> bool:
+    """Büyük ünlü uyumu: ünlülerin hepsi ince ya da hepsi kalın."""
+    vowels = [ch for ch in _FIXED_SUFFIX.sub("", _lower(word)) if ch in _FRONT or ch in _BACK]
+    return not vowels or all(v in _FRONT for v in vowels) or all(v in _BACK for v in vowels)
+
+
+def changed_names(source: str, target: str, vocabulary: Optional["Vocabulary"] = None) -> List[str]:
+    """Kaynakta cümle içinde büyük harfle yazılmış (ad) ve çeviride aynen kalması beklenen sözcüğün hedefte bir iki
+    harfi değişmiş eşleri ("Marianne" → "Merianne"). Oyunun başka satırlarında da aynı biçimde geçen karşılıklar
+    (Ukraine → Ukrayna) bilinçli çeviridir, sayılmaz. Cümle başındaki büyük harfli sözcükler ad olmayabilir
+    ("Skip Mode" → "Atlama Modu"), bu yüzden sayılmaz."""
+    names = {_stem(w) for w, start in _words(source)
+             if w[:1].isupper() and not start and len(_stem(w)) >= 4 and not _interjection(w)}
+    if not names:
+        return []
+    low_target, low_source = _lower(target), _lower(source)
+    names = {n for n in names if _lower(n) not in low_target}
+    out = []
+    for word, _start in _words(target):
+        stem = _stem(word)
+        if not stem[:1].isupper() or _lower(stem) in low_source or _interjection(stem):
+            continue
+        if vocabulary is not None and vocabulary.capitals.get(stem, 0) > 1:
+            continue
+        if any(_close(stem, name) for name in names):
+            out.append(word)
+    return out
+
+
+def _suffix_only(a: str, b: str) -> bool:
+    """İki biçim yalnızca son üç harfte mi ayrılıyor (aynı sözcüğün çekimleri: Annemin / Annenin)."""
+    shared = 0
+    for x, y in zip(_lower(a), _lower(b)):
+        if x != y:
+            break
+        shared += 1
+    return shared >= min(len(a), len(b)) - 3
+
+
+class Vocabulary:
+    """Oyunun çevirilerinde geçen sözcüklerin sıklığı (bozulmuş eşi bulmak için)."""
+
+    NAME_MIN = 3        # ad: en az bu kadar geçen bir adın tek seferlik eşi şüphelidir
+    WORD_MIN = 12       # sözcük: en az bu kadar geçen sözcüğün tek seferlik eşi şüphelidir
+
+    def __init__(self, texts: Iterable[str] = (), target_lang: str = "tr"):
+        self._lock = threading.Lock()
+        self.harmony = target_lang.startswith("tr")     # ünlü uyumu yalnızca Türkçede bir işarettir
+        self.names: Dict[str, int] = {}                 # cümle içindeki büyük harfli sözcükler (adlar)
+        self.capitals: Dict[str, int] = {}              # bütün büyük harfli sözcükler
+        self.words: Dict[str, int] = {}                 # küçük harfli sözcükler
+        self.roots: Dict[str, int] = {}                 # uyuma uymayan sözcüklerin ilk dört harfi (ödünç kökler)
+        for text in texts:
+            self.add(text)
+
+    def add(self, text: str) -> None:
+        if not text:
+            return
+        with self._lock:
+            for word, start in _words(text):
+                stem = _stem(word)
+                if stem[:1].isupper():
+                    self.capitals[stem] = self.capitals.get(stem, 0) + 1
+                    if not start:
+                        self.names[stem] = self.names.get(stem, 0) + 1
+                elif len(word) >= 3:
+                    self.words[word] = self.words.get(word, 0) + 1
+                    if self.harmony and len(word) >= 5 and not _harmonic(word):
+                        self.roots[word[:4]] = self.roots.get(word[:4], 0) + 1
+
+    def odd_words(self, source: str, target: str) -> List[str]:
+        """Hedefte, sık geçen bir sözcüğün tek seferlik bozulmuş eşi gibi duran sözcükler: adlarda bir iki harf
+        farkı; Türkçe sözcüklerde ise sık geçen eşi ünlü uyumuna uyarken bu tek seferlik biçimin uymaması ve
+        aralarında yalnızca ünlü farkı olması ("araba" ↔ "ereba"). Kaynakta da geçen sözcükler (adlar, terimler),
+        küçük harfle de yaygın olan sözcükler ("Bana") ve oyunda başka biçimleriyle geçen ödünç kökler (kafe, bira)
+        sayılmaz."""
+        low_source = _lower(source)
+        out = []
+        with self._lock:
+            names, words, roots = dict(self.names), dict(self.words), dict(self.roots)
+        for word, start in _words(target):
+            stem = _stem(word)
+            if _lower(stem) in low_source or _interjection(stem):
+                continue
+            if stem[:1].isupper():
+                if start or names.get(stem, 0) > 1 or words.get(_lower(stem), 0) > 1:
+                    continue
+                if any(count >= self.NAME_MIN and _close(stem, other) and not _suffix_only(stem, other)
+                       for other, count in names.items()):
+                    out.append(word)
+            elif (self.harmony and len(word) >= 5 and words.get(word, 0) <= 1 and not _harmonic(word)
+                  and roots.get(word[:4], 0) <= 1):
+                if any(count >= self.WORD_MIN and _harmonic(other) and _substituted(word, other)
+                       for other, count in words.items()):
+                    out.append(word)
+        return out
+
+
+_VOWELS = _FRONT | _BACK
+
+
+def _substituted(word: str, other: str) -> bool:
+    """Aynı uzunlukta, yalnızca bir iki ünlüsü değişmiş sözcük: "ereba" ↔ "araba", "yutiyor" ↔ "yutuyor",
+    "aldim" ↔ "aldım". Ünsüz farkı (tarif / zarif, geldim / geldin) ayrı sözcüktür, sayılmaz."""
+    if len(word) != len(other) or word == other:
+        return False
+    diff = [(a, b) for a, b in zip(word, other) if a != b]
+    return len(diff) <= 2 and all(a in _VOWELS and b in _VOWELS for a, b in diff)
+
+
+# Türkçe ek uyumu (dört yollu): kökün son ünlüsü a/ı → ı, e/i → i, o/u → u, ö/ü → ü. Sözlüksüz, kesin işaretler:
+#  * "-yor" ekinin bağlantı ünlüsü: yut-u-yor, gel-i-yor; "yutiyor", "titruyor", "uyutmıyorsun" bozuktur.
+#  * soru eki ayrı yazılır ve önceki sözcüğe uyar: "kötü mü", "ediyor mu"; "kötü mi", "ediyor mi" bozuktur.
+#    Ödünç sözcüklerin istisnaları (saat mi, kabul mü, normal mi) ve adlar (Tracy mi) sayılmaz.
+_FOUR = {"a": "ı", "ı": "ı", "e": "i", "i": "i", "o": "u", "u": "u", "ö": "ü", "ü": "ü"}
+_YOR = re.compile(r"^(?P<stem>.*?)(?P<link>[ıiuü])yor\w*$")
+_QUESTION = re.compile(r"([^\W\d_]{3,})[ \t]+(m([ıiuü])(?:y[ıiuü]m|s[ıiuü]n|y[ıiuü]z|s[ıiuü]n[ıiuü]z|yd[ıiuü]|ym[ıiuü]ş)?)"
+                       r"(?=[\s?!.,…]|$)")
+
+
+def _last_vowel(text: str) -> Optional[str]:
+    vowels = [ch for ch in text if ch in _VOWELS]
+    return vowels[-1] if vowels else None
+
+
+def suffix_errors(text: str) -> List[str]:
+    """Türkçe ek uyumu bozuk sözcükler ("yutiyor", "kötü mi")."""
+    out = []
+    for word, _start in _words(text):
+        match = _YOR.match(_lower(word))
+        if match:
+            before = _last_vowel(match.group("stem"))
+            if before and _FOUR[before] != match.group("link"):
+                out.append(word)
+    for match in _QUESTION.finditer(text):
+        previous, particle, vowel = match.group(1), match.group(2), match.group(3)
+        low = _lower(previous)
+        before_text = text[:match.start()].rstrip()
+        initial = not before_text or before_text[-1] in _SENTENCE_END
+        if ((previous[:1].isupper() and not initial) or previous.isupper() or not _harmonic(low)
+                or low.endswith(("l", "at", "et"))):
+            continue
+        before = _last_vowel(low)
+        inner = {ch for ch in particle[1:] if ch in _VOWELS}
+        if (before and _FOUR[before] != vowel) or len(inner) > 1:
+            out.append(f"{previous} {particle}")
+    return out
+
+
+def garbled(source: str, target: str, vocabulary: Optional[Vocabulary] = None, target_lang: str = "tr") -> List[str]:
+    """Çevirideki bozulmuş görünen sözcükler (boşsa sorun yok)."""
+    if not target:
+        return []
+    found = changed_names(source, target, vocabulary)
+    if target_lang.startswith("tr"):
+        found += [w for w in suffix_errors(target) if w not in found]
+    if vocabulary is not None:
+        found += [w for w in vocabulary.odd_words(source, target) if w not in found]
+    return found
+
+
+def better_retry(source: str, first: str, second: str, vocabulary: Optional[Vocabulary] = None,
+                 target_lang: str = "tr") -> str:
+    """Bozulmuş sözcük için yeniden istenen çeviriden hangisi alınır: ikinci çeviri daha az bozulmuşsa o."""
+    if not second or problem(source, second, target_lang):
+        return first
+    worse = len(garbled(source, first, vocabulary, target_lang))
+    return second if len(garbled(source, second, vocabulary, target_lang)) < worse else first
 
 
 def acceptable_retry(source: str, target: str, target_lang: str = "tr") -> bool:
@@ -124,4 +373,5 @@ def rank(models: List[str]) -> List[str]:
     return sorted(models, key=unreliable)
 
 
-__all__ = ["problem", "acceptable_retry", "record", "unreliable", "rank", "SOURCE_LANGUAGE"]
+__all__ = ["problem", "acceptable_retry", "garbled", "changed_names", "better_retry", "Vocabulary", "record", "unreliable",
+           "rank", "SOURCE_LANGUAGE"]

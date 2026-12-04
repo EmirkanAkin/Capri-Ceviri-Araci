@@ -48,7 +48,7 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF); satır satır çeviren modellerde satırlara bölünmüş cümleyi birlikte çevirme |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma: genişlik ölçüsü, RPG Maker mesajlarının pencereye göre satır / sayfa düzeni (eklentilerin pencere ayarları dahil), sabit satırlı mesajlara dağıtma |
-| `translation_check.py` | Çıktı denetimi: başka alfabe karışan ya da kaynak dilde kalan satırlar başka modelle yeniden çevrilir; model başına hata oranı (sık bozan model sona) |
+| `translation_check.py` | Çıktı denetimi: başka alfabe karışan ya da kaynak dilde kalan satırlar başka modelle yeniden çevrilir; bozulmuş sözcük (ek uyumu, harfi değişmiş ad, oyun sözlüğünde tek seferlik eş) içeren satırlar yeniden istenir; model başına hata oranı (sık bozan model sona) |
 | `coverage_scan.py` | Motordan bağımsız "gözden kaçan metin" taraması: oyunun dosyalarında olup çeviriye alınmayan kaynak dil cümleleri (analizde ve çeviri sonunda) |
 | `text_discovery.py` | Çevrilecek metni bulma: cümle puanı, kanal kararı, oyunun okuduğu metin dosyaları, iki dilli dizgiler, kapsam denetimi (motordan bağımsız) |
 | `translation_plan.py` | Çeviri planı: deneme sınırı, karma motor ve bağlam; bütün çeviri yolları modele göndermeden önce uygular |

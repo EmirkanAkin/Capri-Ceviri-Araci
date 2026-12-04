@@ -2315,6 +2315,8 @@ def translate_with_gemini(
     dead_keys: set[int] = set()            # 401/403 veren anahtarlar: bu çeviride bir daha kullanılmaz (tüm işçiler)
     _logged_notes: set[str] = set()
     rechecked = [0]                        # denetimden geçemeyip başka modelle yeniden çevrilen satır
+    repaired = [0, 0]                      # bozulmuş sözcük: [yeniden istenen, düzelen]
+    vocabulary = translation_check.Vocabulary((v for v in cache.values() if isinstance(v, str)), target_lang)
 
     def _log_once(key: str, text: str) -> None:
         if key not in _logged_notes:
@@ -2516,6 +2518,24 @@ def translate_with_gemini(
                     failed.add(src)
             return out
 
+        def _repair_garbled(results: dict[str, str], first_model: str) -> None:
+            """Bozulmuş sözcüklü satırlar ("yutiyor", "kötü mi", "Kerina") başka modelle bir kez daha çevrilir; daha
+            az bozuk olan çeviri alınır. Satır hiçbir zaman kaynakta bırakılmaz."""
+            odd = [s for s, t in results.items() if s not in failed and t != s
+                   and translation_check.garbled(s, t, vocabulary, target_lang)]
+            if odd:
+                repaired[0] += len(odd)
+                answer = _call_gemini_api(odd, skip=frozenset({first_model}))
+                for i, src in enumerate(odd):
+                    second = answer[0][i] if answer is not None else ""
+                    if second and tags_ok(src, second):
+                        best = translation_check.better_retry(src, results[src], second, vocabulary, target_lang)
+                        repaired[1] += best != results[src]
+                        results[src] = best
+            for src, tr in results.items():
+                if tr != src:
+                    vocabulary.add(tr)
+
         def _translate_subchunk(items: list[str]) -> dict[str, str]:
             if not items:
                 return {}
@@ -2538,6 +2558,7 @@ def translate_with_gemini(
                     translation_check.record(model_name, len(items), len(suspect))
                     if suspect:
                         results.update(_second_opinion(suspect, model_name))
+                    _repair_garbled(results, model_name)
                     return results
 
                 if len(items) > 1:
@@ -2645,6 +2666,8 @@ def translate_with_gemini(
 
     if rechecked[0]:
         log(f"Denetim: başka dile ya da alfabeye kayan {rechecked[0]} satır başka bir modelle yeniden çevrildi.")
+    if repaired[0]:
+        log(f"Denetim: bozulmuş sözcük içeren {repaired[0]} satır yeniden istendi, {repaired[1]} tanesi düzeldi.")
     if failed:
         log(
             f"Uyarı: {len(failed)} satır Gemini'den geçerli yanıt alınamadığı için "

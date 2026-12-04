@@ -1203,6 +1203,8 @@ def translate_with_cloud(
     failed = failed_out if failed_out is not None else set()
     batch_size = 50 if provider in ("deepl", *cloud_providers.MT_PROVIDERS) else 40
     total, done, last_flush, rechecked = len(missing), 0, time.monotonic(), 0
+    repaired = [0, 0]                      # bozulmuş sözcük: [yeniden istenen, düzelen]
+    vocabulary = translation_check.Vocabulary((v for v in cache.values() if isinstance(v, str)), target_lang)
     log(f"{label} ile {total} benzersiz satır çevriliyor… [Hedef: {target_lang}]")
 
     def flush() -> None:
@@ -1251,6 +1253,19 @@ def translate_with_cloud(
                 for k, tr in zip(suspect, again):
                     ok = tr and translation_check.acceptable_retry(chunk[k], tr, target_lang)
                     results[k] = tr if ok else None
+            # Bozulmuş sözcüklü satırlar ("yutiyor", "kötü mi") bir kez daha istenir; daha az bozuk olan alınır
+            odd = [k for k, (src, tr) in enumerate(zip(chunk, results))
+                   if tr and translation_check.garbled(src, tr, vocabulary, target_lang)]
+            if odd:
+                repaired[0] += len(odd)
+                again = translate_items([chunk[k] for k in odd])
+                for k, tr in zip(odd, again):
+                    best = translation_check.better_retry(chunk[k], results[k], tr or "", vocabulary, target_lang)
+                    repaired[1] += best != results[k]
+                    results[k] = best
+            for tr in results:
+                if tr:
+                    vocabulary.add(tr)
         except RuntimeError as err:
             log(f"Uyarı: {err}")
             results = [None] * len(chunk)
@@ -1275,6 +1290,8 @@ def translate_with_cloud(
                 raise
     if rechecked:
         log(f"Denetim: başka dile ya da alfabeye kayan {rechecked} satır yeniden istendi.")
+    if repaired[0]:
+        log(f"Denetim: bozulmuş sözcük içeren {repaired[0]} satır yeniden istendi, {repaired[1]} tanesi düzeldi.")
     if failed:
         log(f"Uyarı: {len(failed)} satır {label} yanıtı geçersiz olduğu için kaynak metinle bırakıldı.")
     return done

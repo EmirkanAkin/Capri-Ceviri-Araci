@@ -2690,14 +2690,17 @@ class CapriBridge:
             cache.update(fixed)
             cache.save()
         # Önbellekte kendisiyle kayıtlı Çince/Japonca/Korece satır: eskiden "harf yok" sayılıp çevrilmeden bırakılmıştı.
-        # Başka dile / alfabeye kaymış ya da kaynak dilde kalmış eski çeviriler de yeniden çevrilir (translation_check).
+        # Başka dile / alfabeye kaymış, kaynak dilde kalmış ya da Türkçe ek uyumu bozuk ("yutiyor", "kötü mi") eski
+        # çeviriler de yeniden çevrilir (translation_check).
         foreign = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
         cjk_target = s["target"] in ("ja", "zh-CN", "zh-TW", "ko")
+        turkish = s["target"].startswith("tr")
 
         def stale(src: str) -> bool:
             cached = cache.get(src)
             return (not cjk_target and cached == src and bool(foreign.search(src))) \
-                or bool(translation_check.problem(src, cached or "", s["target"]))
+                or bool(translation_check.problem(src, cached or "", s["target"])) \
+                or (turkish and bool(translation_check.suffix_errors(cached or "")))
         missing = [src for src in unique if src not in translations and (src not in cache or stale(src))]
         redo = sum(1 for src in missing if src in cache)
         self._log(f"Benzersiz: {_n(len(unique))} · Önbellekte: {_n(len(unique) - len(missing))} · Çevrilecek: {_n(len(missing))}"

@@ -12,6 +12,11 @@
 - **Talimat yenilendi.** Türkçe yazım kuralları, uydurma kelime yasağı, özel adlara kesme işareti, konuşma dilinde
   standart yazım ("oluyo", "bi'" değil "oluyor", "bir"), çok satırlı mesajı bütün olarak çevirme, konuşmacı
   etiketlerinde rol adlarını çevirme.
+- **Bozulmuş sözcük denetimi.** Modelin harflerini karıştırdığı sözcükler yakalanıyor: Türkçe ek uyumu bozuk
+  biçimler ("yutiyor", "görünuyor", "kötü mi", "güçlü miyim"), cümle içindeki bir adın bir iki harfi değişmiş eşi
+  ("Marianne" → "Merianne") ve oyunda sık geçen bir sözcüğün tek seferlik ünlüsü bozulmuş eşi ("araba" → "ereba"). Bu
+  satırlar başka modelle yeniden isteniyor; daha az bozuk olan çeviri alınıyor. Önbellekte ek uyumu bozuk duran eski
+  çeviriler de yenileniyor. Gemini ve bulut sağlayıcılarda çalışıyor.
 - **RPG Maker'da kaynak dil algılanıyor** (ayar "Otomatik" ise); önceden İngilizce varsayılıyordu.
 - **Önbellekteki bozuk çeviriler yenileniyor:** denetimden geçmeyen eski çeviriler yeniden çevriliyor. Sözlük ve nida
   sonuçları da önbelleğe yazılıyor (süre tahmini çeviriden sonra "kalan 1" göstermiyor).
