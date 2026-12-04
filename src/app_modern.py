@@ -3335,15 +3335,17 @@ class CapriBridge:
         return self._translate_file_engine(
             game, failed, texts, root=info.root, backup=lambda: (engine_wolf.files_to_backup(info), []),
             pattern=engine_wolf.PROTECTED_WOLF, instruction=engine_wolf.WOLF_EXTRA_INSTRUCTION, game_engine="RPG game",
-            write=lambda translations: self._write_wolf(info, translations))
+            write=lambda translations: self._write_wolf(game, info, translations))
 
-    def _write_wolf(self, info: Any, translations: Dict[str, str]) -> int:
+    def _write_wolf(self, game: Dict[str, Any], info: Any, translations: Dict[str, str]) -> int:
         import engine_wolf
         try:                                     # çeviri belleği: oyunda yerinde duran eski çevirileri tanımak için
             memory = _read_json(self._cache_path(), {})
         except Exception:
             memory = {}
         written, lossy = engine_wolf.write_translations(info, translations, self._log, memory=memory)
+        # Kaydırılsa da pencereye sığmayanlar: çeviri sonrası kutu denetimi bunları editörde kısaltılmak üzere işaretler
+        self._safely(lambda: self._save_fit(game, info.overlong))
         if lossy:
             self._notify(f"{_n(lossy)} satırda harfler sadeleşti", self.WOLF_SJIS_NOTE, "warn", "alert")
         self._safely(lambda: self._report_coverage(*engine_wolf.coverage(engine_wolf.detect_wolf(info.root),
@@ -3358,7 +3360,7 @@ class CapriBridge:
         backup = self._restore_originals(game)
         info = engine_wolf.detect_wolf(game["root"])
         add_to_backup(backup, info.root, engine_wolf.files_to_backup(info), self._log)
-        return self._write_wolf(info, cache)
+        return self._write_wolf(game, info, cache)
 
     def _wolf_unpack(self, game: Dict[str, Any], info: Any) -> Any:
         """Şifreli WOLF arşivini kullanıcıya sorarak oyun klasörüne açar; açık klasörlü oyun bilgisini döndürür."""

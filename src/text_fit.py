@@ -74,9 +74,11 @@ def _quantile(values, q: float) -> int:
     return ordered[min(len(ordered) - 1, int(len(ordered) * q))]
 
 
-def wrap_budgets(items, width, min_sources: int = 8) -> Dict[Any, Tuple[int, int]]:
-    """{grup: (satır genişliği, satır sayısı)} — kaynak metinlerden. items: (grup, kaynak metin).
-    Kaynaklarının en az %10'u çok satırlı olan gruplar kaydırılır; az örnekli gruplar ortak ölçüyü kullanır."""
+def wrap_budgets(items, width, min_sources: int = 8) -> Dict[Any, Tuple[int, int, int]]:
+    """{grup: (satır genişliği, satır sayısı, en geniş satır)} — kaynak metinlerden. items: (grup, kaynak metin).
+    Satır genişliği kaynakların çoğunun sığdığı ölçüdür; en geniş satır (%98) oyunun gösterdiği geniş satırlardır ve
+    yalnızca satır sayısı pencereyi aşacaksa kullanılır. Kaynaklarının en az %10'u çok satırlı olan gruplar
+    kaydırılır; az örnekli gruplar ortak ölçüyü kullanır."""
     groups: Dict[Any, set] = {}
     for key, text in items:
         if isinstance(text, str) and text.strip():
@@ -85,12 +87,13 @@ def wrap_budgets(items, width, min_sources: int = 8) -> Dict[Any, Tuple[int, int
     def measure(texts):
         lines = [[ln for ln in t.replace("\r\n", "\n").split("\n")] for t in texts]
         widest = [max(width(ln) for ln in ls) for ls in lines]
-        return max(_quantile(widest, 0.9), 12), max(_quantile([len(ls) for ls in lines], 0.95), 1)
+        budget = max(_quantile(widest, 0.9), 12)
+        return budget, max(_quantile([len(ls) for ls in lines], 0.95), 1), max(_quantile(widest, 0.98), budget)
 
     multi = {k: v for k, v in groups.items() if sum("\n" in t for t in v) >= max(1, 0.1 * len(v))}
     pooled = [t for v in multi.values() for t in v]
     common = measure(pooled) if len(pooled) >= min_sources else None
-    out: Dict[Any, Tuple[int, int]] = {}
+    out: Dict[Any, Tuple[int, int, int]] = {}
     for key, texts in multi.items():
         if len(texts) >= min_sources:
             out[key] = measure(texts)
@@ -118,20 +121,32 @@ def _break_line(line: str, budget: int, width) -> list:
     return out or [line]
 
 
-def wrap_text(text: str, budget: int, width, max_lines: int = 0) -> str:
-    """Satır genişliği bütçesini aşan satırları kelime sınırından böler; mevcut satır sonları korunur. Satır sayısı
-    pencereyi aşıyorsa metin baştan akıtılır (daha az satır tutuyorsa o seçilir)."""
-    if not text or budget <= 0:
-        return text
-    sep = "\r\n" if "\r\n" in text else "\n"
-    lines = text.split(sep)
-    if all(width(ln) <= budget for ln in lines):
-        return text
+def _wrap_lines(lines: list, budget: int, width, max_lines: int) -> list:
     kept = [part for ln in lines for part in (_break_line(ln, budget, width) if width(ln) > budget else [ln])]
     if max_lines and len(kept) > max_lines and len(lines) > 1:
         flowed = _break_line(" ".join(ln.strip(" ") for ln in lines if ln.strip()), budget, width)
         if len(flowed) < len(kept):
             kept = flowed
+    return kept
+
+
+def wrap_text(text: str, budget: int, width, max_lines: int = 0, widest: int = 0) -> str:
+    """Satır genişliği bütçesini aşan satırları kelime sınırından böler; mevcut satır sonları korunur. Satır sayısı
+    pencereyi aşıyorsa metin baştan akıtılır (daha az satır tutuyorsa o seçilir); yine aşıyorsa genişlik, oyunun
+    gösterdiği en geniş satıra (widest) kadar artırılır."""
+    if not text or budget <= 0:
+        return text
+    sep = "\r\n" if "\r\n" in text else "\n"
+    lines = text.split(sep)
+    if all(width(ln) <= budget for ln in lines) and (not max_lines or len(lines) <= max_lines):
+        return text
+    kept = _wrap_lines(lines, budget, width, max_lines)
+    if max_lines and len(kept) > max_lines:
+        for wider in range(budget + 1, widest + 1):
+            fitted = _wrap_lines(lines, wider, width, max_lines)
+            if len(fitted) <= max_lines:
+                kept = fitted
+                break
     return sep.join(kept)
 
 

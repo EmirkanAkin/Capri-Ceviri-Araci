@@ -436,13 +436,15 @@ def parse(kind: str, data: bytes, project: bytes = b"") -> WolfDoc:
     return parse_map(data) if kind == "map" else parse_common_events(data)
 
 
-def rebuild(doc: WolfDoc, translations: Dict[str, str]) -> Tuple[Optional[bytes], int, int]:
-    """(yeni dosya ya da değişiklik yoksa None, değişen dize, harf kaybı olan dize). Yazılan veri yeniden çözümlenir."""
+def rebuild(doc: WolfDoc, translations: Dict[str, str], slots: Optional[List[Slot]] = None
+            ) -> Tuple[Optional[bytes], int, int]:
+    """(yeni dosya ya da değişiklik yoksa None, değişen dize, harf kaybı olan dize). Yazılan veri yeniden çözümlenir.
+    slots: yazılacak yerler (konuma göre sıralı; verilmezse doc.slots)."""
     if doc.encrypted:
         return None, 0, 0
     out = bytearray()
     pos = changed = lossy = 0
-    for slot in doc.slots:
+    for slot in (doc.slots if slots is None else slots):
         target = translations.get(slot.text)
         if not target or target == slot.text:
             continue

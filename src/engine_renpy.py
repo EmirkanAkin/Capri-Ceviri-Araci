@@ -1648,16 +1648,21 @@ def unmask_text(text: str, values: list[str]) -> str | None:
     return text
 
 
-def protected_content_valid(source: str, target: str) -> bool:
+_RAW_BREAKS = ("\r\n", "\r", "\n")
+
+
+def protected_content_valid(source: str, target: str, ignore_breaks: bool = False) -> bool:
+    """Etiketler, yer tutucular ve satır sonları aynen korunmuş mu. ignore_breaks: çıplak satır sonları sayılmaz
+    (satırları yeniden kaydırılan kısaltma düzeltmeleri)."""
     if not isinstance(source, str):
         source = str(source) if source is not None else ""
     if not isinstance(target, str):
         target = str(target) if target is not None else ""
-    return (
-        collections.Counter(PROTECTED.findall(source))
-        == collections.Counter(PROTECTED.findall(target))
-        and not re.search(r"XPH\d", target, flags=re.IGNORECASE)
-    )
+
+    def tokens(text: str) -> collections.Counter:
+        return collections.Counter(t for t in PROTECTED.findall(text) if not (ignore_breaks and t in _RAW_BREAKS))
+
+    return tokens(source) == tokens(target) and not re.search(r"XPH\d", target, flags=re.IGNORECASE)
 
 
 
@@ -1932,7 +1937,7 @@ def editor_candidate_valid(
 ) -> bool:
     """rewrite_ok: belirli bir sorun (ör. kutuya sığmama) için istenen düzeltme; taslaktan belirgin biçimde kısalması
     ya da değişmesi beklenir, benzerlik/uzunluk oranı denetimi atlanır."""
-    if not candidate or not protected_content_valid(source, candidate):
+    if not candidate or not protected_content_valid(source, candidate, ignore_breaks=rewrite_ok):
         return False
     lowered = candidate.lower()
     refusal_markers = (
@@ -2127,6 +2132,8 @@ def quality_edit_pairs(
             parsed = {}
         for n, entry in enumerate(chunk):
             candidate = parsed.get(n)
+            if candidate and "\r\n" in entry.draft:          # model satır sonunu "\n" yazar; oyunun biçimi korunur
+                candidate = re.sub(r"\r?\n", "\r\n", candidate)
             if candidate and candidate != entry.draft and editor_candidate_valid(
                     entry.source, entry.draft, candidate, "", "", rewrite_ok=bool(issues)):
                 edits[entry.source] = candidate

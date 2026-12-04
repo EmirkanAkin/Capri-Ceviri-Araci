@@ -57,6 +57,7 @@ class WolfGameInfo:
     extra_sources: Dict[str, int] = field(default_factory=dict)     # bilinen komutlar dışında bulunan metinler
     decided: Optional[tuple] = None                                 # (belgelerin damgası, kabul edilen kanallar)
     text_files: Optional[List[str]] = None                          # data_dir'e göre oyunun okuduğu metin dosyaları
+    overlong: Dict[str, int] = field(default_factory=dict)          # son yazmada pencereye sığmayan: kaynak → en çok birim
 
     @property
     def archive_supported(self) -> bool:
@@ -210,14 +211,20 @@ def _group(slot) -> tuple:
     return slot.channel if slot.channel else (slot.context,)
 
 
-def _fit_lines(docs, translations: Dict[str, str], log: LogFn,
-               memory: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+def _fit_lines(docs, translations: Dict[str, str], log: LogFn, memory: Optional[Dict[str, str]] = None,
+               overlong: Optional[Dict[str, int]] = None) -> Tuple[Dict[str, str], Dict[int, list]]:
     """WOLF satırları kendiliğinden kaydırmaz: çeviri, aynı yerdeki kaynak metinlerin satır genişliğine göre
     kelime sınırından kaydırılır (text_fit.wrap_text). Tek satırlık yerlere (ad, menü) satır sonu eklenmez.
     memory (çeviri belleği): yedeği olmayan, daha önce çevrilip yazılmış oyunda yerindeki çeviri tanınır; ölçü özgün
-    metinden alınır ve yerindeki çeviri de kaydırılır."""
+    metinden alınır ve yerindeki çeviri de kaydırılır. Kaynak dilde olmadığı için çeviri seçiminden düşen bu yerler
+    (ör. dizge değişkenine yazılan diyaloglar) ikinci değerde belge başına yazılacak yer listesiyle döner.
+    overlong: kaydırılsa da pencerenin satır sayısını aşan metinler buraya yazılır (kaynak → sığacak en çok birim)."""
     import text_fit
+    overlong = {} if overlong is None else overlong
     reverse: Dict[bool, Dict[str, str]] = {}
+
+    def spaced(text: str) -> str:          # önceden kaydırılmış çeviri bellektekinden yalnızca boşlukta ayrılır
+        return " ".join(text.split())
 
     def original(slot, utf8: bool) -> Optional[str]:
         if not memory or slot.text in translations:
@@ -226,20 +233,38 @@ def _fit_lines(docs, translations: Dict[str, str], log: LogFn,
             seen: Dict[str, set] = {}
             for src, tgt in memory.items():
                 if isinstance(tgt, str) and tgt and tgt != src:
-                    seen.setdefault(wf.stored(tgt, utf8), set()).add(src)
+                    seen.setdefault(spaced(wf.stored(tgt, utf8)), set()).add(src)
             reverse[utf8] = {k: next(iter(v)) for k, v in seen.items() if len(v) == 1}
-        return reverse[utf8].get(slot.text)
+        return reverse[utf8].get(spaced(slot.text))
 
-    pairs = [(slot, original(slot, doc.utf8)) for *_x, doc in docs for slot in doc.slots]
+    pairs, placed = [], {}
+    for *_x, doc in docs:
+        slots = list(doc.slots)
+        if memory:
+            taken = {s.offset for s in slots}
+            extra = [s for s in doc.candidates if s.offset not in taken and s.channel[:1] != ("cmp",)
+                     and original(s, doc.utf8)]
+            if extra:
+                slots = sorted(slots + extra, key=lambda s: s.offset)
+                placed[id(doc)] = slots
+        pairs += [(slot, original(slot, doc.utf8)) for slot in slots]
     budgets = text_fit.wrap_budgets(((_group(s), src or s.text) for s, src in pairs), text_fit.wolf_width)
     out = dict(translations)
     wrapped = 0
+    overlong.clear()
     for slot, src in pairs:
         budget = budgets.get(_group(slot))
         target = translations.get(slot.text) or (slot.text if src else None)
         if not budget or not target or (target == slot.text and not src):
             continue
-        new = text_fit.wrap_text(target, budget[0], text_fit.wolf_width, budget[1])
+        source = src or slot.text
+        rows = max(budget[1], source.count("\n") + 1)     # özgünü daha çok satırlıysa o kadar sığar
+        new = text_fit.wrap_text(target, budget[0], text_fit.wolf_width, rows, budget[2])
+        if new.count("\n") + 1 > rows:
+            # Kaydırmayla da sığmıyor: kısaltılmak üzere editöre (kaynak → sığacak en çok birim)
+            key = src or unit(slot.text)
+            limit = max(int(budget[0] * rows * 0.9), text_fit.wolf_width(source))
+            overlong[key] = min(limit, overlong.get(key, limit))
         prev = out.get(slot.text)
         # Aynı metin birden çok yerde: en dar yerin kaydırması (daha çok satır sonu) seçilir
         if new != target and (prev in (None, target) or new.count("\n") > prev.count("\n")):
@@ -247,7 +272,9 @@ def _fit_lines(docs, translations: Dict[str, str], log: LogFn,
             wrapped += 1
     if wrapped:
         log(f"WOLF RPG: pencereden taşacak {wrapped} metin satır sınırına göre kaydırıldı")
-    return out
+    if overlong:
+        log(f"WOLF RPG: {len(overlong)} metin kaydırılsa da pencereye sığmıyor; editörde kısaltılmak üzere işaretlendi")
+    return out, placed
 
 
 def _references(docs) -> List[Tuple[Tuple[str, ...], str, bool]]:
@@ -404,9 +431,9 @@ def write_translations(info: WolfGameInfo, translations: Dict[str, str], log: Lo
     memory: bütün çeviri belleği (yedeksiz, önceden çevrilmiş oyunda satır kaydırma için; bkz. _fit_lines)."""
     written = lossy = 0
     docs = _docs(info, log)
-    full = _fit_lines(docs, _full_translations(docs, translations), log, memory)
+    full, placed = _fit_lines(docs, _full_translations(docs, translations), log, memory, info.overlong)
     for _kind, rel, _data, doc in docs:
-        new, changed, lost = wf.rebuild(doc, full)
+        new, changed, lost = wf.rebuild(doc, full, placed.get(id(doc)))
         if not new:
             continue
         atomic_write(info.data_dir / rel, new)

@@ -47,6 +47,13 @@
 - **Satır kaydırma.** WOLF metni kendisi kaydırmadığı için çeviri, aynı yerdeki kaynak metinlerin satır genişliğine
   göre kelime sınırından kaydırılıyor; yedeği olmayan, önceden çevrilmiş oyunlarda da (çeviri belleğinden).
   WOLF 2.x (Shift-JIS) dosyaları ı / ş / ğ harflerini taşıyamadığı için bunlar en yakın harfle yazılıyor.
+- **Önceden çevrilmiş oyunda dize değişkenleri de kaydırılıyor.** Kaynak dilde olmadığı için seçimden düşen, oyunda
+  yerinde duran çeviriler (ör. dize değişkenine yazılıp mesajla gösterilen diyaloglar) çeviri belleğinden tanınıp
+  kaydırılıyor ve yazılıyor; eski bir sürümün kaydırdığı metinler de boşluk farkına rağmen tanınıyor. Denenen oyunda
+  pencereden taşan 1.779 metin 0'a indi.
+- **Satır sayısı da sınırlanıyor.** Kaydırılan metin pencerenin satır sayısını aşacaksa genişlik, oyunun gösterdiği
+  geniş satırlara (%98) kadar artırılıyor; yine sığmayan metinler editörde "Kutuya sığmayabilir" olarak işaretleniyor ve
+  "İncelenmelileri düzelt" ile kısaltılabiliyor. Kısaltma önerileri satır sonu farkı yüzünden reddedilmiyor.
 
 ### Arayüz
 - **Tanıtım turu:** hedef öğe sonradan büyüdüğünde ya da sayfa geçişi bittiğinde vurgu çerçevesi öğeyi izliyor.

@@ -31,7 +31,7 @@ def test_budgets_come_from_multiline_sources_only():
     items = [("msg", f"Line number {i} of the story\nand the second line here") for i in range(10)]
     items += [("name", f"Name {i}") for i in range(20)]
     budgets = tf.wrap_budgets(items, tf.char_units)
-    assert set(budgets) == {"msg"} and budgets["msg"] == (tf.char_units("Line number 0 of the story"), 2)
+    assert set(budgets) == {"msg"} and budgets["msg"] == (tf.char_units("Line number 0 of the story"), 2, tf.char_units("Line number 0 of the story"))
 
 
 def test_rpgm_message_is_laid_out_into_pages():
@@ -87,3 +87,45 @@ def test_split_even_balances_lines():
     lines = tf.split_even("Mağazaya gidiyordum ama kapalıydı, ben de eve döndüm.", 2)
     assert len(lines) == 2 and " ".join(lines) == "Mağazaya gidiyordum ama kapalıydı, ben de eve döndüm."
     assert tf.split_even("Kısa", 3) == ["Kısa"], "satır uydurulmaz"
+
+
+def test_wrap_widens_up_to_the_widest_shown_line_before_overflowing_rows():
+    text = "bir iki üç dört beş altı yedi sekiz dokuz on"
+    assert len(tf.wrap_text(text, 12, tf.wolf_width, max_lines=3).split("\n")) > 3
+    out = tf.wrap_text(text, 12, tf.wolf_width, max_lines=3, widest=20)
+    assert len(out.split("\n")) <= 3 and all(tf.wolf_width(ln) <= 20 for ln in out.split("\n"))
+    assert out.split() == text.split(), "kelime kaybı yok"
+
+
+def test_wolf_rewraps_translations_already_in_the_game_and_flags_overlong(tmp_path):
+    from types import SimpleNamespace
+    import engine_wolf as ew
+    import wolf_formats as wf
+
+    channel = ("cmd", 122, 0, 3000011)
+    sources = [f"Line {i} of a story that is long\nand its second line" for i in range(10)]
+    slots = [wf.Slot(i * 100, 10, b"", t, "", channel) for i, t in enumerate(sources)]
+    memory = {"Short source line one.": "Bu çeviri oyuna önceden yazılmış ve uzun",
+              "Another source.": " ".join(["çokuzunbirsözcük"] * 12)}
+    placed_slots = [wf.Slot(2000 + i * 100, 10, b"", t, "", channel) for i, t in enumerate(memory.values())]
+    doc = SimpleNamespace(slots=list(slots), candidates=slots + placed_slots, utf8=True)
+    overlong = {}
+    out, placed = ew._fit_lines([("map", "Map.mps", b"", doc)], {}, lambda s: None, memory, overlong)
+    first = out[placed_slots[0].text]
+    assert first == "Bu çeviri oyuna önceden\nyazılmış ve uzun"
+    assert [s.offset for s in placed[id(doc)]] == sorted(s.offset for s in slots + placed_slots), "yazılacak yerler"
+    assert set(overlong) == {"Another source."}, "kaydırılsa da sığmayan editöre"
+
+
+def test_shortening_edits_may_change_line_breaks_but_not_tags():
+    import json
+    from engine_renpy import quality_edit_pairs
+    src = "A very long source line,\r\nwith a second line [name]."
+    draft = "Çok uzun bir kaynak satırı,\r\nikinci satırıyla birlikte [name]."
+    replies = iter([json.dumps([{"id": 0, "tr": "Kısa satır, ikinci kısım [name]."}]),
+                    json.dumps([{"id": 0, "tr": "Kısa satır, etiket yok."}])])
+    issue = {src: "too long for the text box: keep it to at most 30 characters"}
+    edits = quality_edit_pairs([src], {src: draft}, lambda system, user: next(replies), log=lambda s: None, issues=issue)
+    assert edits == {src: "Kısa satır, ikinci kısım [name]."}
+    assert quality_edit_pairs([src], {src: draft}, lambda system, user: next(replies), log=lambda s: None,
+                              issues=issue) == {}, "etiketi düşüren öneri alınmaz"
