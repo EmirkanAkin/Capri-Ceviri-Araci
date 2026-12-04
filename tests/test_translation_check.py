@@ -198,3 +198,22 @@ def test_gemini_retries_lines_with_broken_tags_with_another_model(tmp_path, monk
                                        log=lambda s: None, failed_out=failed)
     assert cache["Give it to me, [name]."] == "Bana ver, [name]." and not failed
     assert calls[1] == ("model-b", ["Give it to me, [name]."])
+
+
+def test_suffix_harmony_is_repaired_by_rule():
+    cases = {
+        "…Ben de utaniyorum…!": "…Ben de utanıyorum…!",
+        "Dürüst düşüncelerimi söyliyordum.": "Dürüst düşüncelerimi söylüyordum.",
+        "Utaniyorum": "Utanıyorum",
+        "Şimdiden boşalacak misin yok": "Şimdiden boşalacak mısın yok",
+        "Yoksa göğüs arası mi istiyordun?": "Yoksa göğüs arası mı istiyordun?",
+        "Benimle öpüşür misin?": "Benimle öpüşür müsün?",
+        "Az öncesine kadar direnmüyor muydun?": "Az öncesine kadar direnmiyor muydun?",
+    }
+    for bad, good in cases.items():
+        assert tc.repair_suffixes(bad) == good
+        assert not tc.suffix_errors(good)
+    untouched = ["Kapıyı açıyorum, bekliyorum, yürüyorum.", "Bunu seviyor musun?", "Ne diyorsun?", "UTANIYORUM",
+                 "Hepimiz ölmeye mahkûm muyuz?", "Slime mı?", "Isstiyoruuum!", "öpüyoıyorrr", ""]
+    for text in untouched:
+        assert tc.repair_suffixes(text) == text, text

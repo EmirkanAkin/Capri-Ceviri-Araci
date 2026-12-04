@@ -2,6 +2,10 @@
 
 ## [Yayımlanmadı]
 ### Çeviri kalitesi
+- **Ek uyumu bozuklukları kurala göre düzeltiliyor.** "utaniyorum" → "utanıyorum", "söyliyordum" → "söylüyordum",
+  "boşalacak misin" → "boşalacak mısın": "-iyor"un ve soru ekinin ünlüsü Türkçe ünlü uyumuna göre onarılıyor; hem yeni
+  çeviriler hem önbellekteki eski çeviriler (yeniden çevirmeye ve API'ye gerek kalmadan). Uzatılmış ünlemlere,
+  şapkalı ünlülü ("mahkûm") ve okunuşu belirsiz büyük harfli yabancı sözcüklere ("Slime mı") dokunulmuyor.
 - **Çıktı denetimi.** Çevrilen her satır denetleniyor: kaynakta olmayan başka bir alfabe (Latin harfine benzeyen Kiril
   harfleri dahil Kiril, Arapça, Korece…) ya da kaynak dilde kalmış bir cümle varsa satır başka bir modelle yeniden
   çevriliyor; ikinci yanıt da bozuksa kabul edilmiyor. Model başına hata oranı tutuluyor, sık bozan model sona iniyor.

@@ -294,6 +294,48 @@ def suffix_errors(text: str) -> List[str]:
     return out
 
 
+_UPPER = {"ı": "I", "i": "İ", "u": "U", "ü": "Ü"}
+_CIRCUMFLEX = re.compile(r"[âîûÂÎÛ]")      # "mahkûm", "hâlâ": şapkalı ünlünün uyumu belirsiz, onarılmaz
+
+
+def _same_case(old: str, new: str) -> str:
+    return _UPPER[new] if old.isupper() else new
+
+
+def repair_suffixes(text: str) -> str:
+    """suffix_errors'ın bulduğu ek uyumu bozukluklarını kurala göre düzeltir: "-iyor"un bağlantı ünlüsü kökün son
+    ünlüsüne uyar ("utaniyorum" → "utanıyorum", "söyliyordum" → "söylüyordum"), soru eki önceki sözcüğün son ünlüsüne
+    ("boşalacak misin" → "boşalacak mısın"). Kural kesindir; birden çok yerden bozulmuş sözcüğe, uzatılmış ünleme
+    ("Isstiyoruuum"), şapkalı ünlülü sözcüğe ve okunuşu belirsiz büyük harfli sözcükten ("Slime mı") sonraki soru
+    ekine dokunulmaz."""
+    if not text:
+        return text
+    chars = list(text)
+    for found in _LETTERS.finditer(text):
+        word, start = found.group(0), found.start()
+        low = _lower(word)
+        match = _YOR.match(low)
+        if (not match or "yo" in match.group("stem") or len(low) != len(word) or _interjection(word)
+                or _CIRCUMFLEX.search(low)):
+            continue
+        before = _last_vowel(match.group("stem"))
+        if before and _FOUR[before] != match.group("link"):
+            at = start + len(match.group("stem"))
+            chars[at] = _same_case(chars[at], _FOUR[before])
+    text = "".join(chars)
+    for found in suffix_errors(text):
+        previous, _sep, particle = found.rpartition(" ")
+        if not previous or not particle:
+            continue
+        before = _last_vowel(_lower(previous))
+        if not before or _CIRCUMFLEX.search(previous) or _interjection(previous) or previous[:1].isupper():
+            continue
+        right = "".join(_same_case(ch, _FOUR[before]) if _lower(ch) in "ıiuü" else ch for ch in particle)
+        text = re.sub(rf"(?<![^\W\d_]){re.escape(previous)}([ \t]+){re.escape(particle)}(?![^\W\d_])",
+                      lambda m: f"{previous}{m.group(1)}{right}", text, count=1)
+    return text
+
+
 def garbled(source: str, target: str, vocabulary: Optional[Vocabulary] = None, target_lang: str = "tr") -> List[str]:
     """Çevirideki bozulmuş görünen sözcükler (boşsa sorun yok)."""
     if not target:

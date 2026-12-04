@@ -2701,6 +2701,8 @@ class CapriBridge:
         foreign = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
         cjk_target = s["target"] in ("ja", "zh-CN", "zh-TW", "ko")
         turkish = s["target"].startswith("tr")
+        if turkish:         # kurala göre onarılabilen ek uyumu bozuklukları yeniden çevrilmeden düzeltilir
+            self._repair_suffixes(cache, {src: cache.get(src) for src in unique if cache.get(src)})
 
         def stale(src: str) -> bool:
             cached = cache.get(src)
@@ -2743,7 +2745,23 @@ class CapriBridge:
         for src in unique:
             if src not in translations and cache.get(src) is not None:
                 translations[src] = cache.get(src)
+        if turkish:
+            translations.update(self._repair_suffixes(cache, translations))
         return translations
+
+    def _repair_suffixes(self, cache: "TranslationCache", texts: Dict[str, str]) -> Dict[str, str]:
+        """Türkçe ek uyumu bozukluklarını kurala göre düzeltir ("utaniyorum" → "utanıyorum", "boşalacak misin" →
+        "boşalacak mısın"); düzeltilenler önbelleğe de yazılır. {kaynak: düzeltilmiş çeviri}."""
+        repaired = {}
+        for src, text in texts.items():
+            fixed = translation_check.repair_suffixes(text) if isinstance(text, str) else text
+            if fixed != text:
+                repaired[src] = fixed
+        if repaired:
+            cache.update({src: t for src, t in repaired.items() if cache.get(src) is not None})
+            cache.save()
+            self._log(f"Ek uyumu bozuk {_n(len(repaired))} çeviri kurala göre düzeltildi (ör. utaniyorum → utanıyorum).")
+        return repaired
 
     def _translate_renpy(self, game: Dict[str, Any], failed: set) -> int:
         from engine_renpy import (
