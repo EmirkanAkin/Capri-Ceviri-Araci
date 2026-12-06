@@ -2920,8 +2920,12 @@ class CapriBridge:
             if not is_bepinex_installed(info.root):
                 self._status("BepInEx ve XUnity.AutoTranslator kuruluyor…")
                 bepinex_installer.install(info.root, runtime=info.runtime, log=self._log)
-            written += sync_cache_to_bepinex(info.root, translations, target_lang=s["target"], log=self._log,
-                                             templates=templates)
+            from engine_unity import runtime_translations
+            runtime_names = runtime_translations(info, s["target"])     # kodun çalışırken ürettiği gün / ay adları
+            if runtime_names:
+                self._log(f"Oyun kodunun çalışırken ürettiği {_n(len(runtime_names))} gün / ay adı XUnity'ye eklendi")
+            written += sync_cache_to_bepinex(info.root, {**runtime_names, **translations}, target_lang=s["target"],
+                                             log=self._log, templates=templates)
             generate_bepinex_autotranslator_config(info.root, target_lang=s["target"], source_lang=s["source"], log=self._log)
             if not written:
                 game["result_note"] = "BepInEx kuruldu. Oyunu açınca metinler yakalanır; çevrilecek satırlar oyunu oynadıkça oluşur."

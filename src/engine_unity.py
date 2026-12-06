@@ -405,6 +405,75 @@ def extract_texts_unity(info: UnityGameInfo, log: LogFn = print) -> List[UnityTe
     return items
 
 
+# ── Çalışma anında .NET'in ürettiği metinler ──────────────────────────────────────
+# Gün / ay adları hiçbir oyun dosyasında yazmaz: oyun kodu DayOfWeek.ToString() ya da DateTimeFormatInfo ile çalışırken
+# üretir ("Monday", "Jan"), metin bulma onları göremez. Oyunun kodu bu API'leri kullanıyorsa XUnity'ye tam eşleşme
+# girdileri yazılır; karşılıklar Windows'un yerel ayar verisinden alınır (.NET'in de kullandığı kaynak, modele gitmez:
+# "Sat", "May" gibi tek sözcükler yanlış çevrilemez). IL2CPP'de global-metadata.dat .NET'in kendi yöntem adlarını da
+# taşıdığı için kullanım ayırt edilemez; yalnızca Mono oyunlarının kendi DLL'lerine bakılır.
+_RUNTIME_NAMES = {
+    # tür: (İngilizce adlar, ilk Windows LCTYPE, oyun kodunda kullanım işaretleri)
+    "days": (("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"), 0x2A,
+             (b"DayOfWeek", b"GetDayName", b"DayNames")),
+    "short_days": (("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), 0x31,
+                   (b"GetAbbreviatedDayName", b"AbbreviatedDayNames")),
+    "months": (("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                "November", "December"), 0x38, (b"GetMonthName", b"MonthNames")),
+    "short_months": (("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 0x44,
+                     (b"GetAbbreviatedMonthName", b"AbbreviatedMonthNames")),
+}
+# Tarih biçimi dizeleri (DateTime.ToString("dddd")): kullanıcı dizeleri UTF-16 saklanır
+_RUNTIME_FORMATS = {
+    "days": re.compile("dddd".encode("utf-16-le")),
+    "short_days": re.compile(b"(?<!d\x00)" + "ddd".encode("utf-16-le") + b"(?!d\x00)"),
+    "months": re.compile("MMMM".encode("utf-16-le")),
+    "short_months": re.compile(b"(?<!M\x00)" + "MMM".encode("utf-16-le") + b"(?!M\x00)"),
+}
+_SYSTEM_DLL = ("System", "mscorlib", "netstandard", "Mono.", "Unity.", "UnityEngine", "Microsoft.", "Newtonsoft")
+
+
+def runtime_name_kinds(info: Any) -> Set[str]:
+    """Oyunun kendi kodunun (Mono, Managed/*.dll) çalışma anında ürettiği ad türleri: days, short_days, months…"""
+    managed = Path(info.data_dir) / "Managed"
+    found: Set[str] = set()
+    for dll in sorted(managed.glob("*.dll")) if managed.is_dir() else []:
+        if dll.name.startswith(_SYSTEM_DLL):
+            continue
+        try:
+            data = dll.read_bytes()
+        except OSError:
+            continue
+        for kind, (_names, _lctype, markers) in _RUNTIME_NAMES.items():
+            if kind not in found and (any(m in data for m in markers) or _RUNTIME_FORMATS[kind].search(data)):
+                found.add(kind)
+    return found
+
+
+def _locale_names(lang: str, first: int, count: int) -> List[str]:
+    """Windows yerel ayar verisinden ardışık adlar (GetLocaleInfoEx); okunamazsa []."""
+    import sys
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(128)
+    names = []
+    for lctype in range(first, first + count):
+        if not ctypes.windll.kernel32.GetLocaleInfoEx(lang, lctype, buffer, len(buffer)):
+            return []
+        names.append(buffer.value)
+    return names
+
+
+def runtime_translations(info: Any, target_lang: str) -> Dict[str, str]:
+    """{İngilizce ad: hedef dildeki ad} — oyun kodunun çalışma anında ürettiği gün / ay adları (XUnity'ye yazılır)."""
+    out: Dict[str, str] = {}
+    for kind in sorted(runtime_name_kinds(info)):
+        english, first, _markers = _RUNTIME_NAMES[kind]
+        local = _locale_names(target_lang, first, len(english))
+        out.update((en, tr) for en, tr in zip(english, local) if tr and tr != en and en not in out)
+    return out
+
+
 # ─── Utage kitapları ve çok dilli tablolar ────────────────────────────────────
 TABLE_FORMATS = ("utage", "tsv_col", "i2")
 

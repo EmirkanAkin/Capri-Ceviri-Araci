@@ -29,6 +29,12 @@
 - **Yerel modeller:** satır satır çeviren modellerde (MiLMMT, HY-MT) satırlara bölünmüş cümle birlikte çevrilip aynı
   satır düzenine bölünüyor; etiket, köşeli başlık ve noktalı satırlar ayrı kalıyor.
 
+### Unity
+- **Oyun kodunun ürettiği gün / ay adları çevriliyor.** "Monday", "Sat", "January" gibi adlar hiçbir oyun dosyasında
+  yazmaz; oyun kodu çalışırken .NET'ten üretir, metin bulma onları göremiyordu ve İngilizce kalıyordu. Oyunun kendi
+  kodu bu tarih işlevlerini kullanıyorsa karşılıkları (Windows'un yerel ayar verisinden, her hedef dilde doğru) XUnity
+  çeviri dosyasına ekleniyor.
+
 ### RPG Maker
 - **Satırlar oyunun kendi yazı tipiyle ölçülüyor (MV/MZ).** Pencere genişliği eskiden her harfi yazı boyunun
   yarısı sayarak kestiriliyordu; orantılı yazı tipli oyunlarda kaynak satırlar pencereyi aşıyormuş gibi görünüyor,

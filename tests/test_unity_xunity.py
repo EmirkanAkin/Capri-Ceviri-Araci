@@ -106,3 +106,20 @@ def test_bridge_uses_pack_instead_of_scenario_and_adds_fallback_font(tmp_path, m
     bridge._write_xunity_pack(info, pack, {v: "TR" for v in pack.values})
     config = (root / "BepInEx/config/AutoTranslatorConfig.ini").read_text(encoding="utf-8")
     assert "Language=tr" in config and "FallbackFontTextMeshPro=" in config
+
+
+def test_runtime_day_names_come_from_the_games_own_code(tmp_path):
+    import sys
+    from types import SimpleNamespace
+    import engine_unity as eu
+    managed = tmp_path / "Game_Data" / "Managed"
+    managed.mkdir(parents=True)
+    (managed / "mscorlib.dll").write_bytes(b"GetMonthName DayOfWeek")            # .NET'in kendisi sayılmaz
+    info = SimpleNamespace(data_dir=tmp_path / "Game_Data")
+    assert eu.runtime_name_kinds(info) == set()
+    (managed / "Assembly-CSharp.dll").write_bytes(b"..get_DayOfWeek..GetAbbreviatedDayName.." + "MMMM".encode("utf-16-le"))
+    assert eu.runtime_name_kinds(info) == {"days", "short_days", "months"}
+    if sys.platform == "win32":
+        names = eu.runtime_translations(info, "tr")
+        assert names["Monday"] == "Pazartesi" and names["Sat"] == "Cmt" and names["January"] == "Ocak"
+        assert "Jan" not in names, "kullanılmayan tür eklenmez"
