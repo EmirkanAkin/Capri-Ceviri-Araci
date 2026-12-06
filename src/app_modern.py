@@ -2682,13 +2682,14 @@ class CapriBridge:
         cache = TranslationCache(cache_path)
         cache.load()
         translations: Dict[str, str] = {}
-        picker = translation_check.language_picker(unique)     # dil seçim listesindeki adlar kendi dilinde kalır
+        source = source_lang or (detect_source_language(unique) if s["source"] == "auto" else s["source"])
+        picker = self._language_list(unique, source)
         for src in unique:
             hit = glossary.lookup(src)
             if hit is not None:
                 translations[src] = hit
-            elif src.strip() in picker:
-                translations[src] = src
+            elif src in picker:
+                translations[src] = picker[src]
             elif interjection_only(src):      # "Oh...", "Hmm": modele gitmez; Türkçede sabit tablo (önbellekteki eski çeviri ezilir)
                 translations[src] = localize_interjection(src, s["target"])
             elif not re.search(r"[^\W\d_]", src):   # harf yok (sayı/noktalama); Japonca/Çince satırlar çevrilir
@@ -2717,7 +2718,6 @@ class CapriBridge:
         self._log(f"Benzersiz: {_n(len(unique))} · Önbellekte: {_n(len(unique) - len(missing))} · Çevrilecek: {_n(len(missing))}"
                   + (f" (önbellekteki {_n(redo)} bozuk çeviri yenilenecek)" if redo else ""))
         missing = translation_plan.prepare(missing, unique, cache.data, cache_path, self._log)
-        source = source_lang or (detect_source_language(unique) if s["source"] == "auto" else s["source"])
         extra = self._extra_instruction() if extra is None else extra
         if missing:
             if model == "gemini":
@@ -2751,6 +2751,16 @@ class CapriBridge:
         if turkish:
             translations.update(self._repair_suffixes(cache, translations))
         return translations
+
+    def _language_list(self, unique: Iterable[str], source: str) -> Dict[str, str]:
+        """Oyunun dil seçim listesindeki adlar (translation_check.language_names): kaynak dilin adı hedef dilin adı
+        olur, diğer dillerin kendi adları kalır. Modele gitmezler."""
+        names = translation_check.language_names(unique, source, self._settings["target"])
+        renamed = {src: t for src, t in names.items() if src != t}
+        if renamed:
+            self._log("Dil seçim listesi: " + ", ".join(f"{src.strip()} → {t.strip()}" for src, t in renamed.items())
+                      + " (çeviri bu seçeneğin yerine yazılıyor)")
+        return names
 
     def _repair_suffixes(self, cache: "TranslationCache", texts: Dict[str, str]) -> Dict[str, str]:
         """Türkçe ek uyumu bozukluklarını kurala göre düzeltir ("utaniyorum" → "utanıyorum", "boşalacak misin" →
@@ -2897,8 +2907,9 @@ class CapriBridge:
                 self._stage("backup", "Orijinal dosyalar yedekleniyor")
                 create_game_backup(info.root, "unity", sorted(files), log=self._log, created=loc_created)
         self._stage("translate", f"{MODEL_LABELS[s['model']]} çeviriyor")
+        names = self._language_list(unique, detect_source_language(unique) if s["source"] == "auto" else s["source"])
         translations = translate_texts_unity(
-            unique_sources=unique,
+            unique_sources=[u for u in unique if u not in names],
             cache_path=self._cache_path(),
             target_lang=s["target"], source_lang=s["source"],
             glossary=self._glossary("glossary.json"),
@@ -2911,6 +2922,12 @@ class CapriBridge:
         self._learn_speed(game)
         if s.get("quality_pass") and texts:
             translations.update(self._quality_edits(unique, translations))
+        if names:       # dil listesindeki adlar: çeviri belleğindeki eski karşılık ("İngilizce") da değişir
+            translations.update(names)
+            cache = TranslationCache(self._cache_path())
+            cache.load()
+            cache.update(names)
+            cache.save()
         self._stage("write", "Çeviri oyuna yazılıyor")
         info.runtime_missing = set((self._library.get(game["root"]) or {}).get("runtime_missing") or "")
         written = write_translations_unity(info, translations, texts, self._log, target_lang=s["target"]) if texts else 0

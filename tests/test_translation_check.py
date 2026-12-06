@@ -219,6 +219,19 @@ def test_suffix_harmony_is_repaired_by_rule():
         assert tc.repair_suffixes(text) == text, text
 
 
-def test_language_names_stay_native_only_in_a_language_list():
-    assert tc.language_picker(["English", "日本語", "Start"]) == {"English", "日本語"}
-    assert tc.language_picker(["English", "Math", "History"]) == set(), "tek dil adı (ör. ders adı) çevrilir"
+def test_language_list_names_the_replaced_source_language_in_the_target_language():
+    # Çeviri İngilizcenin yerine yazılır: "English" seçeneği Türkçeyi açar; diğer dillerin kendi adları kalır
+    assert tc.language_names(["English", "日本語", "Start"], "en", "tr") == {"English": "Türkçe", "日本語": "日本語"}
+    # Menü İngilizce adlar kullanıyorsa (Naninovel: "English", "Japanese") "Japanese" normal çevrilir
+    assert tc.language_names(["ENGLISH", "Japanese"], "auto", "tr") == {"ENGLISH": "TÜRKÇE"}
+    assert tc.language_names([" english ", "日本語"], "en", "de") == {" english ": " deutsch ", "日本語": "日本語"}
+    # Japonca oyunda değişen seçenek 日本語'dur; "English" İngilizceyi açmaya devam eder
+    assert tc.language_names(["日本語", "English"], "ja", "tr") == {"日本語": "Türkçe", "English": "English"}
+    # Listede hedef dil kendi adıyla zaten varsa kaynak dilin adı değişmez (iki "Türkçe" seçeneği olmaz)
+    assert tc.language_names(["English", "Türkçe", "日本語"], "en", "tr") == \
+        {"English": "English", "Türkçe": "Türkçe", "日本語": "日本語"}
+    # Her dili İngilizce adıyla sayan etiket tablosundaki "Turkish" (Naninovel) oyunun Türkçe sunduğu anlamına gelmez
+    assert tc.language_names(["English", "Japanese", "Turkish"], "en", "tr") == {"English": "Türkçe"}
+    # Tek bir dil adı (ör. ders adı) ya da aynı dilin iki yazımı liste değildir: normal çevrilir
+    assert tc.language_names(["English", "Math", "History"], "en", "tr") == {}
+    assert tc.language_names(["English", "ENGLISH"], "en", "tr") == {}

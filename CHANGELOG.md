@@ -2,9 +2,15 @@
 
 ## [Yayımlanmadı]
 ### Çeviri kalitesi
-- **Dil seçim listesindeki dil adları çevrilmiyor.** Oyunda tek başına duran en az iki dil adı varsa ("English",
-  "日本語") bunlar bir dil listesidir ve her dil kendi adıyla kalır ("İngilizce", "Japonca" yazılmaz). XUnity çeviri
-  dosyasında artık çevrilmeyen bir metnin eski çevirisi de siliniyor.
+- **Dil seçim listeleri her motorda doğru adlandırılıyor.** Oyunda tek başına duran en az iki farklı dilin adı varsa
+  ("English", "日本語" ya da Naninovel'deki gibi "English", "Japanese") bu bir dil listesidir ve adlar modele
+  gönderilmez. Çeviri kaynak dilin yerine yazıldığından o dilin seçeneği artık çeviriyi açar ve adı hedef dilin kendi
+  adı olur ("English" → "Türkçe"; Japonca oyunda "日本語" → "Türkçe"). Daha önce bu adlar "İngilizce" diye
+  çevriliyordu. Diğer dillerin kendi adları ("日本語", "Español") olduğu gibi kalır. Oyun Türkçeyi kendi adıyla zaten
+  sunuyorsa kaynak dilin adına dokunulmaz. Tek bir "English" (ör. ders adı) normal çevrilir. Unity (XUnity dahil) de
+  artık bu kuralı kullanıyor; çeviri belleğindeki eski "İngilizce" karşılığı da düzeltiliyor. Türkçeyi ayrı bir dil
+  olarak ekleyen Ren'Py'de "English" seçeneği İngilizce kalır. XUnity çeviri dosyasında artık çevrilmeyen bir metnin
+  eski çevirisi siliniyor.
 - **Ek uyumu bozuklukları kurala göre düzeltiliyor.** "utaniyorum" → "utanıyorum", "söyliyordum" → "söylüyordum",
   "boşalacak misin" → "boşalacak mısın": "-iyor"un ve soru ekinin ünlüsü Türkçe ünlü uyumuna göre onarılıyor; hem yeni
   çeviriler hem önbellekteki eski çeviriler (yeniden çevirmeye ve API'ye gerek kalmadan). Uzatılmış ünlemlere,
