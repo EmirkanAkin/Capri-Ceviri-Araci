@@ -74,6 +74,19 @@ SOURCE_LANGUAGE = "kaynak dilde kalmış"
 # bırakılmaz).
 _LETTERS = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
 _SENTENCE_END = set(".!?…:;\"“”«»—–-([*#~>")
+
+# Dillerin kendi dillerindeki adları: dil seçim listesinde her dil kendi adıyla yazılır ("Español", "日本語")
+LANGUAGE_NAMES = frozenset((
+    "English", "日本語", "简体中文", "繁體中文", "中文", "한국어", "Español", "Français", "Deutsch", "Italiano",
+    "Português", "Português (Brasil)", "Русский", "Polski", "Türkçe", "Українська", "Tiếng Việt", "ไทย",
+    "Bahasa Indonesia", "Nederlands", "Čeština", "Magyar", "Svenska", "Suomi", "Dansk", "Norsk", "العربية",
+    "Ελληνικά", "Română", "Български", "Filipino", "Bahasa Melayu"))
+
+
+def language_picker(texts) -> set:
+    """Oyunda tek başına duran dil adları en az ikiyse (dil seçim listesi) o adlar; çevrilmezler. Yoksa boş küme."""
+    names = {t.strip() for t in texts if isinstance(t, str) and t.strip() in LANGUAGE_NAMES}
+    return names if len(names) >= 2 else set()
 # Harf çevirisi (transliterasyon) farkı bozulma değildir: Doctor → Doktor, Philip → Filip
 _PHONETIC = (("ph", "f"), ("th", "t"), ("ck", "k"), ("qu", "kv"), ("c", "k"), ("q", "k"), ("w", "v"), ("x", "ks"),
              ("y", "i"), ("j", "c"), ("ı", "i"), ("ğ", "g"), ("ş", "s"), ("ç", "c"), ("ö", "o"), ("ü", "u"),

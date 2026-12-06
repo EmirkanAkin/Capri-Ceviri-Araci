@@ -91,6 +91,10 @@ def sync_cache_to_bepinex(
     templates = set(templates)
     added = changed = patterns = 0
     for orig, trans in translations.items():
+        if orig and orig == trans and orig.replace("\r", "") in existing:   # artık çevrilmeyen (ör. dil adı): eski girdi silinir
+            del existing[orig.replace("\r", "")]
+            changed += 1
+            continue
         if not orig or not trans or orig == trans:
             continue
         if orig in templates and unity_xunity.SLOT.search(orig):   # değişkensiz birleşik satır düz anahtardır

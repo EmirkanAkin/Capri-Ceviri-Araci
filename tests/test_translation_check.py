@@ -217,3 +217,8 @@ def test_suffix_harmony_is_repaired_by_rule():
                  "Hepimiz ölmeye mahkûm muyuz?", "Slime mı?", "Isstiyoruuum!", "öpüyoıyorrr", ""]
     for text in untouched:
         assert tc.repair_suffixes(text) == text, text
+
+
+def test_language_names_stay_native_only_in_a_language_list():
+    assert tc.language_picker(["English", "日本語", "Start"]) == {"English", "日本語"}
+    assert tc.language_picker(["English", "Math", "History"]) == set(), "tek dil adı (ör. ders adı) çevrilir"

@@ -2,6 +2,9 @@
 
 ## [Yayımlanmadı]
 ### Çeviri kalitesi
+- **Dil seçim listesindeki dil adları çevrilmiyor.** Oyunda tek başına duran en az iki dil adı varsa ("English",
+  "日本語") bunlar bir dil listesidir ve her dil kendi adıyla kalır ("İngilizce", "Japonca" yazılmaz). XUnity çeviri
+  dosyasında artık çevrilmeyen bir metnin eski çevirisi de siliniyor.
 - **Ek uyumu bozuklukları kurala göre düzeltiliyor.** "utaniyorum" → "utanıyorum", "söyliyordum" → "söylüyordum",
   "boşalacak misin" → "boşalacak mısın": "-iyor"un ve soru ekinin ünlüsü Türkçe ünlü uyumuna göre onarılıyor; hem yeni
   çeviriler hem önbellekteki eski çeviriler (yeniden çevirmeye ve API'ye gerek kalmadan). Uzatılmış ünlemlere,

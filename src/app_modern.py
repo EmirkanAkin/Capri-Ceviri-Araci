@@ -2682,10 +2682,13 @@ class CapriBridge:
         cache = TranslationCache(cache_path)
         cache.load()
         translations: Dict[str, str] = {}
+        picker = translation_check.language_picker(unique)     # dil seçim listesindeki adlar kendi dilinde kalır
         for src in unique:
             hit = glossary.lookup(src)
             if hit is not None:
                 translations[src] = hit
+            elif src.strip() in picker:
+                translations[src] = src
             elif interjection_only(src):      # "Oh...", "Hmm": modele gitmez; Türkçede sabit tablo (önbellekteki eski çeviri ezilir)
                 translations[src] = localize_interjection(src, s["target"])
             elif not re.search(r"[^\W\d_]", src):   # harf yok (sayı/noktalama); Japonca/Çince satırlar çevrilir
