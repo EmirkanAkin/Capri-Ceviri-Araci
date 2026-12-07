@@ -91,8 +91,9 @@ def sync_cache_to_bepinex(
     templates = set(templates)
     added = changed = patterns = 0
     for orig, trans in translations.items():
-        if orig and orig == trans and orig.replace("\r", "") in existing:   # artık çevrilmeyen (ör. dil adı): eski girdi silinir
-            del existing[orig.replace("\r", "")]
+        plain = orig.replace("\r", "") if orig else ""
+        if orig and orig == trans and existing.get(plain, plain) != plain:   # artık çevrilmeyen (ör. dil adı): eski çeviri silinir
+            del existing[plain]
             changed += 1
             continue
         if not orig or not trans or orig == trans:
@@ -110,10 +111,22 @@ def sync_cache_to_bepinex(
         elif existing[key] != value:
             changed += 1
         existing[key] = value
+    # Oyun kodunun büyük / küçük harfe çevirdiği kısa metinler ("WEDNESDAY"): oyunun kendi metni değilse eklenir
+    variants = 0
+    for orig, trans in translations.items():
+        if not orig or not trans or orig == trans or orig in templates:
+            continue
+        for key, value in unity_xunity.case_variants(orig.replace("\r", ""), trans.replace("\r", ""),
+                                                     target_lang).items():
+            if key in translations:
+                continue
+            variants += key not in existing or existing[key] == key
+            existing[key] = value
     lines = [f"{unity_xunity.escape(k)}={unity_xunity.escape(v)}" for k, v in existing.items()]
     target_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     log(f"BepInEx çeviri dosyası güncellendi: {target_file.name} (toplam {len(lines)} satır, +{added} yeni, "
-        f"{changed} güncellendi" + (f", {patterns} değişkenli satır kalıbı" if patterns else "") + ")")
+        f"{changed} güncellendi" + (f", {patterns} değişkenli satır kalıbı" if patterns else "")
+        + (f", {variants} büyük/küçük harf biçimi" if variants else "") + ")")
     return len(lines)
 
 
@@ -172,13 +185,17 @@ def generate_bepinex_autotranslator_config(
     XUnity.AutoTranslator için optimize edilmiş, yerel önbellek öncelikli
     ve sıfır gecikmeli AutoTranslatorConfig.ini dosyasını oluşturur.
     """
+    import unity_xunity
+
     root = Path(game_root)
     config_dir = root / "BepInEx" / "config"
     config_dir.mkdir(parents=True, exist_ok=True)
     config_file = config_dir / "AutoTranslatorConfig.ini"
 
+    # Passthrough: çevirisi olmayan metin olduğu gibi kalır ama dosyaya "metin=metin" diye kaydedilir; Capri bir sonraki
+    # çeviride oyunda görülen bu metinleri de çevirir (unity_xunity.seen_untranslated). İnternete bağlanmaz.
     config_content = f"""[Service]
-Endpoint=
+Endpoint={unity_xunity.PASSTHROUGH}
 FallbackEndpoint=
 
 [General]

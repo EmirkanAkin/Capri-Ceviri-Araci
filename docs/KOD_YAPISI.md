@@ -66,7 +66,7 @@ biçimlerini okur.
 |---|---|
 | Ren'Py | `engine_renpy.py` |
 | RPG Maker | `engine_rpgmaker.py`, `rgss_archive.py`, `rgss_marshal.py` (XP / VX / VX Ace), `rgss_scripts.py` (XP / VX / VX Ace Ruby betiklerindeki metinler), `rpgm_fonts.py` (MV / MZ yedek font), `rpgm_scripts.py` (eklenti dosyalarındaki ve olay betiklerindeki metinler), `rpgm_slots.py` (MV / MZ veri dosyalarındaki metin yerleri; mesajlar tek birim), `rpgm_plugin_meta.py` (eklenti parametre / komut türleri), `rpgm_coverage.py` (kapsam denetimi) |
-| Unity | `engine_unity.py` (oyun kodunun çalışırken ürettiği gün / ay adları dahil), `unity_typed.py` (tip bilgisiyle bileşen metinleri; Addressables paketleri dahil), `unity_i2.py`, `unity_localization.py`, `unity_naninovel.py` (senaryolar, arayüz belgeleri, değişkenli satır taslakları), `unity_utage.py`, `unity_bepinex.py` (XUnity çeviri dosyası), `bepinex_installer.py`, `unity_xunity.py` (XUnity dosya biçimi, düzenli ifade satırları, oyunda hazır çeviri paketi) |
+| Unity | `engine_unity.py` (oyun kodunun çalışırken ürettiği gün / ay adları dahil), `unity_typed.py` (tip bilgisiyle bileşen metinleri; Addressables paketleri dahil), `unity_i2.py`, `unity_localization.py`, `unity_naninovel.py` (senaryolar, arayüz belgeleri, değişkenli satır taslakları), `unity_utage.py`, `unity_bepinex.py` (XUnity çeviri dosyası ve ayarı; Passthrough uç noktası), `bepinex_installer.py`, `unity_xunity.py` (XUnity dosya biçimi, düzenli ifade satırları, büyük/küçük harf biçimleri, oyunda görülüp çevrilmemiş metinler, oyunda hazır çeviri paketi) |
 | Unreal | `engine_unreal.py`, `unreal_pak.py` |
 | Godot | `engine_godot.py`, `godot_formats.py`, `godot_script.py` |
 | TyranoScript / KiriKiri | `engine_kag.py`, `kag_script.py` |

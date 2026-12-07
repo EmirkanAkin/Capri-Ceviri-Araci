@@ -2850,6 +2850,14 @@ class CapriBridge:
         if pack:
             self._log(f"Hazır çeviri paketi (XUnity, {pack.lang}): {_n(len(pack.values))} metin bu paketten çevrilecek")
         unique = sorted({t.original for t in texts if t.original.strip()} | set(pack.values if pack else ()))
+        # XUnity'nin oyunda görüp çeviremediği metinler (Passthrough kaydı): dosyalardan çıkarılamayanlar da çevrilir
+        import unity_xunity
+        known = set(unique)
+        seen = [t for t in unity_xunity.seen_untranslated(info.root, s["target"])   # dil adları kendi kuralıyla
+                if t not in known and not translation_check.language_code(t)] if is_bepinex_installed(info.root) else []
+        if seen:
+            self._log(f"Oyunda görülüp çevrilmemiş {_n(len(seen))} metin de çevriliyor (XUnity kaydı)")
+            unique = sorted(known | set(seen))
         # İzin çeviriden önce istenir: "hayır" denirse boşuna API harcanmaz
         use_bridge = False
         # Utage gibi senaryosu dosyada açık oyunlar IL2CPP olsa da köprüye ihtiyaç duymaz
@@ -2883,6 +2891,8 @@ class CapriBridge:
                 raise UserError("Metinler dosyalarda açık değil; BepInEx olmadan çevrilemez. İstersen çeviriyi yeniden başlatıp izin ver.")
             if runtime and not use_bridge:
                 self._log(f"Uyarı: {_n(runtime_count)} metin yerinde yazılamayan pakette; XUnity olmadan İngilizce kalır.")
+        if seen and not use_bridge:      # XUnity zaten kurulu ve oyunda çevrilmemiş metin görmüş: dosyası güncellenir
+            use_bridge = True
         # Değişkenle birleşen satır taslakları ("{0}... yardım eder misin?") yalnızca XUnity'ye yazılır
         templates = unity_typed.joined_templates(texts)
         if templates and not use_bridge:

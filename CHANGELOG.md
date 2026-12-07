@@ -6,8 +6,8 @@
   ("English", "日本語" ya da Naninovel'deki gibi "English", "Japanese") bu bir dil listesidir ve adlar modele
   gönderilmez. Çeviri kaynak dilin yerine yazıldığından o dilin seçeneği artık çeviriyi açar ve adı hedef dilin kendi
   adı olur ("English" → "Türkçe"; Japonca oyunda "日本語" → "Türkçe"). Daha önce bu adlar "İngilizce" diye
-  çevriliyordu. Diğer dillerin kendi adları ("日本語", "Español") olduğu gibi kalır. Oyun Türkçeyi kendi adıyla zaten
-  sunuyorsa kaynak dilin adına dokunulmaz. Tek bir "English" (ör. ders adı) normal çevrilir. Unity (XUnity dahil) de
+  çevriliyordu. Diğer dillerin kendi adları ("日本語", "Español") olduğu gibi kalır. Oyun Türkçeyi zaten sunuyorsa
+  ("Türkçe" ya da "Turkish") kaynak dilin adına dokunulmaz; menüde iki "Türkçe" seçeneği olmaz. Tek bir "English" (ör. ders adı) normal çevrilir. Unity (XUnity dahil) de
   artık bu kuralı kullanıyor; çeviri belleğindeki eski "İngilizce" karşılığı da düzeltiliyor. Türkçeyi ayrı bir dil
   olarak ekleyen Ren'Py'de "English" seçeneği İngilizce kalır. XUnity çeviri dosyasında artık çevrilmeyen bir metnin
   eski çevirisi siliniyor.
@@ -43,6 +43,15 @@
   yazmaz; oyun kodu çalışırken .NET'ten üretir, metin bulma onları göremiyordu ve İngilizce kalıyordu. Oyunun kendi
   kodu bu tarih işlevlerini kullanıyorsa karşılıkları (Windows'un yerel ayar verisinden, her hedef dilde doğru) XUnity
   çeviri dosyasına ekleniyor.
+- **Oyun kodunun büyük / küçük harfe çevirdiği metinler çevriliyor.** Arayüzler kısa metinleri çoğu zaman kodda
+  büyük ya da küçük harfe çevirir ("Wednesday" → "WEDNESDAY", "LOG" → "log", "Q. LOAD" → "Q. Load"). XUnity yalnızca
+  birebir eşleştiği için bunlar İngilizce kalıyordu. Kısa, tek satırlık metinlerin BÜYÜK, küçük ve Baş Harfli
+  hâlleri de hedef dilin harf kuralıyla (Türkçede i → İ) yazılıyor. Oyunda doğrulandı.
+- **Oyunda görülen ama çevrilmemiş metinler toplanıyor.** XUnity artık "Passthrough" uç noktasıyla kuruluyor:
+  çevirisi olmayan bir metin ekranda olduğu gibi kalıyor ama çeviri dosyasına kaydediliyor (internete bağlanmaz).
+  Oyun dosyalarından çıkarılamayan ya da oyun kodunun ürettiği metinler ("Summary", "Ultra", "Version: 1.0") böylece
+  birikiyor ve Capri bir sonraki çeviride bunları da çeviriyor. Geliştirici menüsündeki senaryo yolları, ekran
+  çözünürlükleri, "Lorem ipsum" yer tutucuları ve hedef dilde olan metinler alınmıyor.
 
 ### RPG Maker
 - **Satırlar oyunun kendi yazı tipiyle ölçülüyor (MV/MZ).** Pencere genişliği eskiden her harfi yazı boyunun

@@ -110,7 +110,7 @@ def language_names(texts, source_lang: str, target_lang: str) -> Dict[str, str]:
     Oyunda tek başına duran en az iki farklı dilin adı varsa bu bir dil listesidir; tek bir "English" (ör. ders adı)
     liste sayılmaz ve normal çevrilir. Capri kaynak dilin metninin yerine hedef dili yazdığı için listede kaynak dilin
     seçeneği artık çeviriyi açar: adı hedef dilin kendi adı olur ("English" → "Türkçe", "ENGLISH" → "TÜRKÇE").
-    Liste hedef dili kendi adıyla zaten içeriyorsa kaynak dilin adı değişmez. Diğer dillerin kendi adları ("日本語", "Español")
+    Liste hedef dili zaten içeriyorsa ("Türkçe" ya da "Turkish") kaynak dilin adı değişmez. Diğer dillerin kendi adları ("日本語", "Español")
     olduğu gibi kalır; İngilizce adları ("Japanese") arayüzün geri kalanı gibi normal çevrilir.
     Yeni bir dil ekleyen motorlar (Ren'Py) bu işlevi kullanmaz: orada kaynak dilin seçeneği kaynak dili açar."""
     found = {t: code for t in texts if isinstance(t, str) for code in [language_code(t)] if code}
@@ -124,10 +124,9 @@ def language_names(texts, source_lang: str, target_lang: str) -> Dict[str, str]:
         target_name = _NAME_OF.get(target_lang) or _NAME_OF.get(_base(target_lang))
     source = _base(source_lang)
     source = "en" if source in ("", "auto") else source
-    # Oyun hedef dili kendi adıyla ("Türkçe") zaten sunuyor mu? İngilizce adı ("Turkish") sayılmaz: Naninovel gibi
-    # motorların her dili İngilizce adıyla listeleyen etiket tablosunda da geçer
-    has_target = any(_base(code) == _base(target_lang) and t.strip().casefold() in _NATIVE_NAMES
-                     for t, code in found.items())
+    # Oyun hedef dili zaten sunuyor mu ("Türkçe" ya da "Turkish")? Öyleyse kaynak dilin adı değişmez: menüde iki
+    # "Türkçe" seçeneği olmaz, oyunun kendi Türkçe seçeneği de çevirisiyle ("Turkish" → "Türkçe") görünür
+    has_target = _base(target_lang) in codes
     result: Dict[str, str] = {}
     for text, code in found.items():
         name = text.strip()
