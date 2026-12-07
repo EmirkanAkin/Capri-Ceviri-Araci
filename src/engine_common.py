@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import bisect
 import collections
-import contextlib
 import difflib
 import hashlib
 import io
@@ -18,7 +17,6 @@ import itertools
 import json
 import os
 import re
-import struct
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -518,133 +516,9 @@ class FontChecker:
 
     @staticmethod
     def cmap_of(stream: Any) -> set[int]:
-        """Açık, seek edilebilir ikili bir font akışının cmap tablosundaki kod noktaları."""
-        codepoints: set[int] = set()
-        with contextlib.nullcontext(stream) as f:
-            # Offset Table
-            data = f.read(12)
-            if len(data) < 12:
-                return codepoints
-            num_tables = struct.unpack(">H", data[4:6])[0]
-
-            # Tablo dizinini oku
-            cmap_offset = 0
-            for _ in range(num_tables):
-                entry = f.read(16)
-                if len(entry) < 16:
-                    break
-                tag = entry[:4]
-                offset = struct.unpack(">I", entry[8:12])[0]
-                if tag == b"cmap":
-                    cmap_offset = offset
-                    break
-
-            if not cmap_offset:
-                return codepoints
-
-            # cmap tablosunu oku
-            f.seek(cmap_offset)
-            header = f.read(4)
-            if len(header) < 4:
-                return codepoints
-            _, num_subtables = struct.unpack(">HH", header)
-
-            # Format 4 (BMP) alt tablosunu bul
-            for _ in range(num_subtables):
-                sub_entry = f.read(8)
-                if len(sub_entry) < 8:
-                    break
-                platform_id, encoding_id = struct.unpack(">HH", sub_entry[:4])
-                sub_offset = struct.unpack(">I", sub_entry[4:8])[0]
-
-                # Unicode veya Windows BMP
-                if (platform_id == 0 or
-                    (platform_id == 3 and encoding_id == 1)):
-                    saved = f.tell()
-                    f.seek(cmap_offset + sub_offset)
-                    fmt = struct.unpack(">H", f.read(2))[0]
-
-                    if fmt == 4:
-                        codepoints.update(
-                            FontChecker._parse_cmap_format4(f)
-                        )
-                        return codepoints
-                    elif fmt == 12:
-                        codepoints.update(
-                            FontChecker._parse_cmap_format12(f)
-                        )
-                        return codepoints
-                    f.seek(saved)
-
-        return codepoints
-
-    @staticmethod
-    def _parse_cmap_format4(f: io.BufferedIOBase) -> set[int]:
-        """cmap format 4 (Segment mapping) ayrıştır."""
-        codepoints: set[int] = set()
-        length = struct.unpack(">H", f.read(2))[0]
-        _language = struct.unpack(">H", f.read(2))[0]
-        seg_count_x2 = struct.unpack(">H", f.read(2))[0]
-        seg_count = seg_count_x2 // 2
-        f.read(6)  # searchRange, entrySelector, rangeShift
-
-        end_codes = [struct.unpack(">H", f.read(2))[0] for _ in range(seg_count)]
-        f.read(2)  # reservedPad
-        start_codes = [struct.unpack(">H", f.read(2))[0] for _ in range(seg_count)]
-        id_deltas = [struct.unpack(">h", f.read(2))[0] for _ in range(seg_count)]
-        id_range_offset_pos = f.tell()
-        id_range_offsets = [struct.unpack(">H", f.read(2))[0] for _ in range(seg_count)]
-
-        for i in range(seg_count):
-            start = start_codes[i]
-            end = end_codes[i]
-            delta = id_deltas[i]
-            range_offset = id_range_offsets[i]
-
-            if start == 0xFFFF:
-                break
-
-            for code in range(start, end + 1):
-                if range_offset == 0:
-                    glyph_id = (code + delta) & 0xFFFF
-                else:
-                    offset_addr = (
-                        id_range_offset_pos + i * 2 + range_offset
-                        + (code - start) * 2
-                    )
-                    saved = f.tell()
-                    f.seek(offset_addr)
-                    raw = f.read(2)
-                    f.seek(saved)
-                    if len(raw) < 2:
-                        continue
-                    glyph_id = struct.unpack(">H", raw)[0]
-                    if glyph_id != 0:
-                        glyph_id = (glyph_id + delta) & 0xFFFF
-
-                if glyph_id != 0:
-                    codepoints.add(code)
-
-        return codepoints
-
-    @staticmethod
-    def _parse_cmap_format12(f: io.BufferedIOBase) -> set[int]:
-        """cmap format 12 (Segmented coverage) ayrıştır."""
-        codepoints: set[int] = set()
-        f.read(2)  # reserved
-        _length = struct.unpack(">I", f.read(4))[0]
-        _language = struct.unpack(">I", f.read(4))[0]
-        num_groups = struct.unpack(">I", f.read(4))[0]
-
-        for _ in range(num_groups):
-            start = struct.unpack(">I", f.read(4))[0]
-            end = struct.unpack(">I", f.read(4))[0]
-            _start_glyph = struct.unpack(">I", f.read(4))[0]
-            # Türkçe karakterler BMP aralığında — tümünü eklememize gerek yok
-            for code in range(start, min(end + 1, 0x500)):
-                codepoints.add(code)
-
-        return codepoints
+        """Açık ikili bir font akışında (TTF / OTF / WOFF) çizilebilen kod noktaları (font_tables)."""
+        import font_tables
+        return set(font_tables.glyph_map(stream.read()))   # bozuk dosyada hata: çağıranlar eksik sayar
 
     @staticmethod
     def scan_game_fonts(

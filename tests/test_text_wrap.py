@@ -175,3 +175,34 @@ def test_rpgm_lines_are_measured_with_the_games_own_font(tmp_path):
     pages = tf.layout_message(src, tr, 40, 4, width)
     assert pages == [["W" * 8 + " " + "W" * 8, "W" * 8]], "kaynak sığıyor; taşan çeviri bölünür"
     assert tf.layout_message(src, tr, 40, 4) == [[tr]], "eş aralıklı kestirim kaynağı taşıyor sanar, bölmez"
+
+
+def _woff(ttf: bytes) -> bytes:
+    """TTF'yi WOFF 1'e sarar (tablolar zlib ile sıkıştırılır)."""
+    import struct
+    import zlib
+    count = struct.unpack_from(">H", ttf, 4)[0]
+    entries, body = [], b""
+    offset = 44 + 20 * count
+    for i in range(count):
+        tag, _sum, at, length = struct.unpack_from(">4sIII", ttf, 12 + 16 * i)
+        raw = ttf[at:at + length]
+        packed = zlib.compress(raw)
+        data = packed if len(packed) < length else raw
+        entries.append(struct.pack(">4sIIII", tag, offset + len(body), len(data), length, 0))
+        body += data + b"\0" * (-len(data) % 4)
+    header = b"wOFF" + struct.pack(">IIHHIHHIIIII", 0x00010000, 44 + 20 * count + len(body), count, 0, len(ttf),
+                                   1, 0, 0, 0, 0, 0, 0)
+    return header + b"".join(entries) + body
+
+
+def test_font_checker_and_line_measure_share_one_reader_that_opens_woff(tmp_path):
+    # Yazı tipi denetimi WOFF'u okuyamıyor ve bütün harfleri eksik sayıyordu (MZ'nin varsayılan yazı tipi WOFF)
+    from engine_common import FontChecker
+    ttf = _tiny_font({"a": 500, "ş": 500, "ğ": 500})
+    woff = tmp_path / "Game.woff"
+    woff.write_bytes(_woff(ttf))
+    result = FontChecker.check_turkish_support(woff, "aşğı")
+    assert result["supported_chars"] == ["a", "ğ", "ş"] and result["missing_chars"] == ["ı"]
+    assert FontChecker.missing_in_bytes(ttf, "aı") == ["ı"]
+    assert tf.font_measure(woff)("aaaa") == 4

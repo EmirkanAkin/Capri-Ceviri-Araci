@@ -7,7 +7,7 @@ doğal adlar ve yapay zeka sistem talimatı (prompt) oluşturucu.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,85 @@ SUPPORTED_LANGUAGES: Dict[str, Language] = {
     "uk": Language(code="uk", name_en="Ukrainian", name_native="Українська", icon="🇺🇦"),
     "nl": Language(code="nl", name_en="Dutch", name_native="Nederlands", icon="🇳🇱"),
 }
+
+
+# ── Harf dönüşümü ──────────────────────────────────────────────────────────────────────────
+# Türkçe ve Azericede noktalı / noktasız i ayrı harftir: i ↔ İ, ı ↔ I (Python'un upper/lower'ı bunu bilmez).
+_DOTTED_I = ("tr", "az")
+
+
+def upper(text: str, lang: str = "en") -> str:
+    if lang.split("-")[0] in _DOTTED_I:
+        text = text.replace("i", "İ").replace("ı", "I")
+    return text.upper()
+
+
+def lower(text: str, lang: str = "en") -> str:
+    if lang.split("-")[0] in _DOTTED_I:
+        text = text.replace("I", "ı").replace("İ", "i")
+    return text.lower()
+
+
+# ── Oyunun dil seçim listesi ───────────────────────────────────────────────────────────────
+# Dillerin kendi dillerindeki adları → dil kodu: dil seçim listesinde her dil kendi adıyla yazılır ("Español", "日本語")
+LANGUAGE_NAMES = {
+    "English": "en", "日本語": "ja", "简体中文": "zh-CN", "繁體中文": "zh-TW", "中文": "zh", "한국어": "ko",
+    "Español": "es", "Français": "fr", "Deutsch": "de", "Italiano": "it", "Português": "pt",
+    "Português (Brasil)": "pt-BR", "Русский": "ru", "Polski": "pl", "Türkçe": "tr", "Українська": "uk",
+    "Tiếng Việt": "vi", "ไทย": "th", "Bahasa Indonesia": "id", "Nederlands": "nl", "Čeština": "cs", "Magyar": "hu",
+    "Svenska": "sv", "Suomi": "fi", "Dansk": "da", "Norsk": "no", "العربية": "ar", "Ελληνικά": "el", "Română": "ro",
+    "Български": "bg", "Filipino": "fil", "Bahasa Melayu": "ms"}
+# Aynı dillerin İngilizce adları: birçok motorun dil menüsü bunları kullanır (Naninovel: "English", "Japanese")
+_ENGLISH_NAMES = {
+    "japanese": "ja", "chinese": "zh", "simplified chinese": "zh-CN", "traditional chinese": "zh-TW",
+    "korean": "ko", "spanish": "es", "french": "fr", "german": "de", "italian": "it", "portuguese": "pt",
+    "brazilian portuguese": "pt-BR", "russian": "ru", "polish": "pl", "turkish": "tr", "ukrainian": "uk",
+    "vietnamese": "vi", "thai": "th", "indonesian": "id", "dutch": "nl", "czech": "cs", "hungarian": "hu",
+    "swedish": "sv", "finnish": "fi", "danish": "da", "norwegian": "no", "arabic": "ar", "greek": "el",
+    "romanian": "ro", "bulgarian": "bg", "malay": "ms"}
+_NATIVE_NAMES = {name.casefold(): code for name, code in LANGUAGE_NAMES.items()}
+_NAME_OF = {code: name for name, code in LANGUAGE_NAMES.items()}
+
+
+def _base(code: str) -> str:
+    return (code or "").split("-")[0].split("_")[0].lower()
+
+
+def language_code(text: str) -> Optional[str]:
+    """Tek başına bir dil adıysa ("English", "日本語", "JAPANESE") dil kodu, değilse None."""
+    key = text.strip().casefold() if isinstance(text, str) else ""
+    return _NATIVE_NAMES.get(key) or _ENGLISH_NAMES.get(key)
+
+
+def language_names(texts, source_lang: str, target_lang: str) -> Dict[str, str]:
+    """Dil seçim listesindeki adların sabit karşılıkları; bunlar modele gönderilmez.
+    Oyunda tek başına duran en az iki farklı dilin adı varsa bu bir dil listesidir; tek bir "English" (ör. ders adı)
+    liste sayılmaz ve normal çevrilir. Capri kaynak dilin metninin yerine hedef dili yazdığı için listede kaynak dilin
+    seçeneği artık çeviriyi açar: adı hedef dilin kendi adı olur ("English" → "Türkçe", "ENGLISH" → "TÜRKÇE").
+    Liste hedef dili zaten içeriyorsa ("Türkçe" ya da "Turkish") kaynak dilin adı değişmez. Diğer dillerin kendi adları ("日本語", "Español")
+    olduğu gibi kalır; İngilizce adları ("Japanese") arayüzün geri kalanı gibi normal çevrilir.
+    Yeni bir dil ekleyen motorlar (Ren'Py) bu işlevi kullanmaz: orada kaynak dilin seçeneği kaynak dili açar."""
+    found = {t: code for t in texts if isinstance(t, str) for code in [language_code(t)] if code}
+    codes = {_base(code) for code in found.values()}
+    if len(codes) < 2:
+        return {}
+    language = SUPPORTED_LANGUAGES.get(target_lang)
+    target_name = language.name_native if language else _NAME_OF.get(target_lang) or _NAME_OF.get(_base(target_lang))
+    source = _base(source_lang)
+    source = "en" if source in ("", "auto") else source
+    # Oyun hedef dili zaten sunuyor mu ("Türkçe" ya da "Turkish")? Öyleyse kaynak dilin adı değişmez: menüde iki
+    # "Türkçe" seçeneği olmaz, oyunun kendi Türkçe seçeneği de çevirisiyle ("Turkish" → "Türkçe") görünür
+    has_target = _base(target_lang) in codes
+    result: Dict[str, str] = {}
+    for text, code in found.items():
+        name = text.strip()
+        if _base(code) == source and target_name and not has_target:
+            new = upper(target_name, target_lang) if name.isupper() else \
+                lower(target_name, target_lang) if name.islower() else target_name
+            result[text] = text[:len(text) - len(text.lstrip())] + new + text[len(text.rstrip()):]
+        elif name.casefold() in _NATIVE_NAMES:
+            result[text] = text
+    return result
 
 
 def normalize_language_code(input_str: str) -> str:

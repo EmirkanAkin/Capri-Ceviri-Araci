@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 import text_discovery as td
+from languages import lower, upper
 
 LogFn = Callable[[str], None]
 CONFIG = Path("BepInEx") / "config" / "AutoTranslatorConfig.ini"
@@ -135,24 +136,11 @@ def regex_entry(template: str, translation: str) -> Optional[Tuple[str, str]]:
 # Arayüzler kısa metinleri çoğu zaman kodda büyük / küçük harfe çevirir ("Wednesday" → "WEDNESDAY", "LOG" → "log").
 # XUnity yalnızca birebir eşleşir; bu hâllerin her biri ayrı satır olarak yazılır. Hedef dilin harf kuralı uygulanır
 # (Türkçede i → İ, I → ı).
-_DOTTED = ("tr", "az")
 _WORD = re.compile(r"[^\W\d_]+")
 
 
-def _upper(text: str, lang: str) -> str:
-    if lang.split("-")[0] in _DOTTED:
-        text = text.replace("i", "İ").replace("ı", "I")
-    return text.upper()
-
-
-def _lower(text: str, lang: str) -> str:
-    if lang.split("-")[0] in _DOTTED:
-        text = text.replace("I", "ı").replace("İ", "i")
-    return text.lower()
-
-
 def _title(text: str, lang: str) -> str:
-    return _WORD.sub(lambda m: _upper(m.group()[0], lang) + _lower(m.group()[1:], lang), text)
+    return _WORD.sub(lambda m: upper(m.group()[0], lang) + lower(m.group()[1:], lang), text)
 
 
 def case_variants(key: str, value: str, target_lang: str) -> Dict[str, str]:
@@ -161,7 +149,7 @@ def case_variants(key: str, value: str, target_lang: str) -> Dict[str, str]:
             or not value.strip() or value == key):
         return {}
     out: Dict[str, str] = {}
-    for convert in (_upper, _lower, _title):
+    for convert in (upper, lower, _title):
         variant = convert(key, "en")
         if variant != key:
             out.setdefault(variant, convert(value, target_lang))

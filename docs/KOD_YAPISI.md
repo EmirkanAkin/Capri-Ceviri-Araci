@@ -36,19 +36,20 @@ Kullanıcı verisi (`portable_cache/`), indirilen modeller (`model*/`, `models_l
 | `single_instance.py` | Aynı kurulumun ikinci penceresini engelleme |
 | `taskbar.py` | Görev çubuğu simgesinde ilerleme |
 | `patch_safety.py` | Başkasından gelen `.capripatch` dosyalarının denetimi |
-| `i18n.py`, `i18n_en.py`, `languages.py` | Arayüz dili ve desteklenen hedef diller |
+| `i18n.py`, `i18n_en.py`, `languages.py` | Arayüz dili ve desteklenen hedef diller; dile göre büyük / küçük harf (Türkçede i ↔ İ); oyunun dil seçim listesindeki adlar (language_names: modele gitmez, kaynak dilin adı hedef dilin adı olur) |
 
 **Çeviri**
 
 | Modül | Görevi |
 |---|---|
-| `engine_common.py` | Ortak motor: OPUS-MT / NLLB (CTranslate2 veya PyTorch), önbellek, etiket koruma, nidalar |
+| `engine_common.py` | Ortak motor: OPUS-MT / NLLB (CTranslate2 veya PyTorch), önbellek, etiket koruma, nidalar, yazı tipi harf denetimi (FontChecker) |
+| `font_tables.py` | Yazı tipi dosyası okuyucu (TTF / OTF / WOFF): tablolar, karakter → glif (cmap), harf genişlikleri (hmtx); harf denetimi ve satır ölçüsü bunu kullanır |
 | `providers.py` | Çeviri sağlayıcıları (yerel modeller, Ollama, Gemini, OpenAI) ve model indirme |
 | `cloud_providers.py` | Ek bulut sağlayıcıları |
 | `local_llm.py` | Dahili yerel model sunucusu (llama-server + GGUF); satır satır çeviren modellerde satırlara bölünmüş cümleyi birlikte çevirme |
 | `gpu_runtime.py` | OPUS-MT / NLLB çalışma ortamının (CTranslate2, cuBLAS, PyTorch) kurulumu |
 | `text_fit.py` | Metin kutusuna sığma: genişlik ölçüsü (RPG Maker MV/MZ'de oyunun yazı tipi dosyasından harf genişlikleri), RPG Maker mesajlarının pencereye göre satır / sayfa düzeni (eklentilerin pencere ayarları dahil), sabit satırlı mesajlara dağıtma; kendiliğinden kaydırmayan motorlarda (WOLF) kaynaktan ölçülen genişlik / satır sayısına kaydırma |
-| `translation_check.py` | Çıktı denetimi: başka alfabe karışan ya da kaynak dilde kalan satırlar başka modelle yeniden çevrilir; bozulmuş sözcük (ek uyumu, harfi değişmiş ad, oyun sözlüğünde tek seferlik eş) içeren satırlar yeniden istenir; ek uyumu bozukluğu kurala göre onarılır (repair_suffixes); dil seçim listesindeki adlar modele gitmez, kaynak dilin adı hedef dilin adı olur (language_names); model başına hata oranı (sık bozan model sona) |
+| `translation_check.py` | Çıktı denetimi: başka alfabe karışan ya da kaynak dilde kalan satırlar başka modelle yeniden çevrilir; bozulmuş sözcük (ek uyumu, harfi değişmiş ad, oyun sözlüğünde tek seferlik eş) içeren satırlar yeniden istenir; ek uyumu bozukluğu kurala göre onarılır (repair_suffixes); model başına hata oranı (sık bozan model sona) |
 | `coverage_scan.py` | Motordan bağımsız "gözden kaçan metin" taraması: oyunun dosyalarında olup çeviriye alınmayan kaynak dil cümleleri (analizde ve çeviri sonunda) |
 | `text_discovery.py` | Çevrilecek metni bulma: cümle puanı, kanal kararı, oyunun okuduğu metin dosyaları, iki dilli dizgiler, kapsam denetimi (motordan bağımsız) |
 | `translation_plan.py` | Çeviri planı: deneme sınırı, karma motor ve bağlam; bütün çeviri yolları modele göndermeden önce uygular |

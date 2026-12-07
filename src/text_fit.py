@@ -52,87 +52,14 @@ def rpgm_width(text: str, measure=None) -> int:
     return max(((measure or char_units)(part) for part in plain.split("\n")), default=0)
 
 
-# ── Yazı tipi ölçüsü (TTF / OTF / WOFF) ──────────────────────────────────────────
-def _font_tables(data: bytes) -> Dict[bytes, bytes]:
-    """Yazı tipi dosyasının tabloları {etiket: içerik}; WOFF (1) tabloları açılır. Desteklenmeyen biçim: {}."""
-    import struct
-    import zlib
-    tables: Dict[bytes, bytes] = {}
-    if data[:4] == b"wOFF":
-        count = struct.unpack_from(">H", data, 12)[0]
-        for i in range(count):
-            tag, offset, comp, orig, _sum = struct.unpack_from(">4sIIII", data, 44 + 20 * i)
-            raw = data[offset:offset + comp]
-            tables[tag] = zlib.decompress(raw) if comp < orig else raw
-    elif data[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
-        count = struct.unpack_from(">H", data, 4)[0]
-        for i in range(count):
-            tag, _sum, offset, length = struct.unpack_from(">4sIII", data, 12 + 16 * i)
-            tables[tag] = data[offset:offset + length]
-    return tables
-
-
-def _font_advances(data: bytes) -> Optional[Dict[int, float]]:
-    """{kod noktası: ilerleme genişliği (em)} — cmap (biçim 4 / 12) ve hmtx tablolarından."""
-    import struct
-    t = _font_tables(data)
-    if not all(k in t for k in (b"head", b"hhea", b"hmtx", b"cmap")):
-        return None
-    upm = struct.unpack_from(">H", t[b"head"], 18)[0] or 1000
-    metrics = struct.unpack_from(">H", t[b"hhea"], 34)[0]
-    hmtx = t[b"hmtx"]
-    advances = [struct.unpack_from(">H", hmtx, 4 * i)[0] for i in range(min(metrics, len(hmtx) // 4))]
-    if not advances:
-        return None
-    cmap = t[b"cmap"]
-    subtables = {}
-    for i in range(struct.unpack_from(">H", cmap, 2)[0]):
-        platform, encoding, offset = struct.unpack_from(">HHI", cmap, 4 + 8 * i)
-        subtables[(platform, encoding)] = offset
-    glyphs: Dict[int, int] = {}
-    for key in ((3, 10), (0, 4), (0, 6), (3, 1), (0, 3), (0, 1), (0, 0)):
-        offset = subtables.get(key)
-        if offset is None:
-            continue
-        fmt = struct.unpack_from(">H", cmap, offset)[0]
-        if fmt == 12:
-            groups = struct.unpack_from(">I", cmap, offset + 12)[0]
-            for g in range(groups):
-                start, end, first = struct.unpack_from(">III", cmap, offset + 16 + 12 * g)
-                for cp in range(start, min(end, start + 0x10000) + 1):
-                    glyphs[cp] = first + cp - start
-        elif fmt == 4:
-            segs = struct.unpack_from(">H", cmap, offset + 6)[0] // 2
-            ends = offset + 14
-            starts, deltas, ranges = ends + 2 * segs + 2, ends + 4 * segs + 2, ends + 6 * segs + 2
-            for s in range(segs):
-                end, start = struct.unpack_from(">H", cmap, ends + 2 * s)[0], struct.unpack_from(">H", cmap, starts + 2 * s)[0]
-                delta, rng = struct.unpack_from(">h", cmap, deltas + 2 * s)[0], struct.unpack_from(">H", cmap, ranges + 2 * s)[0]
-                for cp in range(start, min(end, 0xFFFE) + 1):
-                    if rng:
-                        at = ranges + 2 * s + rng + 2 * (cp - start)
-                        gid = struct.unpack_from(">H", cmap, at)[0] if at + 2 <= len(cmap) else 0
-                        gid = (gid + delta) & 0xFFFF if gid else 0
-                    else:
-                        gid = (cp + delta) & 0xFFFF
-                    if gid:
-                        glyphs.setdefault(cp, gid)
-        else:
-            continue
-        if glyphs:
-            break
-    if not glyphs:
-        return None
-    last = advances[-1]
-    return {cp: (advances[g] if g < len(advances) else last) / upm for cp, g in glyphs.items()}
-
-
+# ── Yazı tipi ölçüsü (TTF / OTF / WOFF; okuyucu: font_tables) ─────────────────────────────
 def font_measure(path: Path):
     """Yazı tipinin gerçek harf genişlikleriyle satır genişliği işlevi (yarım genişlik karakter birimi: 1 birim =
     yazı boyunun yarısı, yani eş aralıklı yazı tipinde char_units ile aynı). Yazı tipinde olmayan harf (tarayıcı yedek
     yazı tipiyle çizer) eş aralıklı sayılır. Okunamazsa None."""
     try:
-        advances = _font_advances(Path(path).read_bytes())
+        import font_tables
+        advances = font_tables.advances(Path(path).read_bytes())
     except Exception:         # okunamayan, bozuk ya da desteklenmeyen dosya: kestirime dönülür
         return None
     if not advances:

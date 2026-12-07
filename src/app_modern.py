@@ -39,7 +39,7 @@ from languages import get_all_source_languages, get_all_target_languages
 TARGET_CODES = {c for _l, c in get_all_target_languages()}
 from library import ProjectLibrary, resolve_art
 from progress import LiveEta, SpeedStore, estimate, estimate_cost, format_duration, format_rate
-from languages import renpy_language_name
+from languages import language_code, language_names, renpy_language_name
 from fileio import atomic_write_text
 import text_discovery
 import text_fit
@@ -2753,9 +2753,9 @@ class CapriBridge:
         return translations
 
     def _language_list(self, unique: Iterable[str], source: str) -> Dict[str, str]:
-        """Oyunun dil seçim listesindeki adlar (translation_check.language_names): kaynak dilin adı hedef dilin adı
+        """Oyunun dil seçim listesindeki adlar (languages.language_names): kaynak dilin adı hedef dilin adı
         olur, diğer dillerin kendi adları kalır. Modele gitmezler."""
-        names = translation_check.language_names(unique, source, self._settings["target"])
+        names = language_names(unique, source, self._settings["target"])
         renamed = {src: t for src, t in names.items() if src != t}
         if renamed:
             self._log("Dil seçim listesi: " + ", ".join(f"{src.strip()} → {t.strip()}" for src, t in renamed.items())
@@ -2854,7 +2854,7 @@ class CapriBridge:
         import unity_xunity
         known = set(unique)
         seen = [t for t in unity_xunity.seen_untranslated(info.root, s["target"])   # dil adları kendi kuralıyla
-                if t not in known and not translation_check.language_code(t)] if is_bepinex_installed(info.root) else []
+                if t not in known and not language_code(t)] if is_bepinex_installed(info.root) else []
         if seen:
             self._log(f"Oyunda görülüp çevrilmemiş {_n(len(seen))} metin de çevriliyor (XUnity kaydı)")
             unique = sorted(known | set(seen))

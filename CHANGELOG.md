@@ -96,6 +96,12 @@
   45-50 saniye sonra açılıyordu. Artık yalnızca bırakılan dosyalar WebView2'nin dosya kanalıyla gönderiliyor.
 - **Tanıtım turu:** hedef öğe sonradan büyüdüğünde ya da sayfa geçişi bittiğinde vurgu çerçevesi öğeyi izliyor.
 
+### İç yapı
+- **Tek yazı tipi okuyucu.** Yazı tipi harf denetimi ve satır ölçüsü aynı okuyucuyu (`font_tables`) kullanıyor. Harf
+  denetimi daha önce WOFF dosyalarını çözemiyor ve bütün harfleri eksik sayıyordu (RPG Maker MZ'nin varsayılan yazı
+  tipi WOFF); artık doğru okunuyor.
+- Dil adı tanıma ve dile göre büyük / küçük harf dönüşümü `languages.py`'de toplandı.
+
 ### Metin bulma
 - **Unity Addressables paketleri.** Sahneleri ve senaryoları `StreamingAssets/aa` paketlerinde tutan oyunlarda bu
   paketler de taranıyor; betik türleri yanındaki monoscripts paketinden çözülüyor. Denenen Naninovel oyununda paketteki
