@@ -494,13 +494,13 @@ def test_failed_backup_leaves_no_half_backup_behind(tmp_path, monkeypatch):
     (root / "data").mkdir(parents=True)
     f = root / "data" / "Map001.json"
     f.write_text("orijinal", encoding="utf-8")
-    real_copy = backup_system.shutil.copy2
+    real_copy = backup_system.copy_durable
 
     def short_copy(src, dst, *a, **k):                 # disk doldu: kopya yarım kaldı
         real_copy(src, dst, *a, **k)
         Path(dst).write_bytes(Path(dst).read_bytes()[:3])
 
-    monkeypatch.setattr(backup_system.shutil, "copy2", short_copy)
+    monkeypatch.setattr(backup_system, "copy_durable", short_copy)
     with pytest.raises(OSError, match="Yedek doğrulanamadı"):
         backup_system.create_game_backup(root, "rpgmaker", [f], log=lambda s: None)
     assert backup_system.list_game_backups(root) == [], "yarım yedek listede görünmez"

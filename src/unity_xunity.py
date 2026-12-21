@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import text_discovery as td
 from languages import lower, upper
@@ -113,9 +113,10 @@ def _regex_literal(text: str) -> str:
     return "".join("\\" + ch if ch in _REGEX_SPECIAL else _REGEX_CONTROL.get(ch, ch) for ch in text)
 
 
-def regex_entry(template: str, translation: str) -> Optional[Tuple[str, str]]:
+def regex_entry(template: str, translation: str, slot: str = "(.+?)") -> Optional[Tuple[str, str]]:
     """Taslak ve çevirisinden XUnity düzenli ifade satırının çözülmüş (anahtar, değer) çifti; yer tutucular
-    uyuşmazsa None. Değer tırnak içindedir: XUnity değerdeki ilk ve son tırnağın arasını alır."""
+    uyuşmazsa None. Değer tırnak içindedir: XUnity değerdeki ilk ve son tırnağın arasını alır. slot: yer tutucunun
+    eşleşeceği grup (sayı kalıplarında yalnızca sayı, NUMBER_SLOT)."""
     template, translation = template.strip(), translation.strip()
     slots = SLOT.findall(template)
     if not slots or len(set(slots)) != len(slots) or sorted(SLOT.findall(translation)) != sorted(slots):
@@ -125,11 +126,36 @@ def regex_entry(template: str, translation: str) -> Optional[Tuple[str, str]]:
     for i, piece in enumerate(SLOT.split(template)):      # metin, numara, metin, numara, …
         if i % 2:
             group[piece] = len(group) + 1
-            pattern.append("(.+?)")
+            pattern.append(slot)
         else:
             pattern.append(_regex_literal(piece))
     value = SLOT.sub(lambda m: "${%d}" % group[m.group(1)], translation.replace("$", "$$"))
     return 'r:"^\\s*' + "".join(pattern) + '\\s*$"', '"' + value + '"'
+
+
+# ── Sayısı değişen metinler ("Gold: 1234", "Day 3") ─────────────────────────────────────────────
+# Oyun sayıyı değiştirdikçe XUnity her değeri ayrı kaydeder; her biri ayrı çevrilir ve bir sonraki değer yine kaynak
+# dilde görünürdü. Sayı yerine {0}, {1}… yazılan kalıp bir kez çevrilir ve XUnity'ye yalnızca sayı tutan düzenli ifade
+# olarak yazılır. Harfe bitişik rakam ("2nd", "MP3") sayı sayılmaz.
+_NUMBER = re.compile(r"(?<![^\W\d_])\d+(?:[.,:/]\d+)*(?![^\W\d_])")
+NUMBER_SLOT = r"(\d+(?:[.,:/]\d+)*)"
+
+
+def number_templates(texts: Iterable[str]) -> Dict[str, List[str]]:
+    """Sayı geçen metinler kalıplarına göre: {"Gold: {0}": ["Gold: 1234", "Gold: 1250"]}. Süslü ayraç ya da satır
+    sonu içeren, dörtten çok sayılı ya da sayıları çıkınca harfli sözcüğü kalmayan metin alınmaz."""
+    out: Dict[str, List[str]] = {}
+    for text in texts:
+        if "{" in text or "}" in text or "\n" in text:
+            continue
+        found = _NUMBER.findall(text)
+        if not found or len(found) > 4:
+            continue
+        slots = iter(range(len(found)))
+        template = _NUMBER.sub(lambda _m: "{%d}" % next(slots), text)
+        if _LONG_WORD.search(template):
+            out.setdefault(template, []).append(text)
+    return out
 
 
 # ── Oyun kodunun harflerini değiştirdiği metinler ─────────────────────────────────────────────

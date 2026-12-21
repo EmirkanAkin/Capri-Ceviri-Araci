@@ -107,3 +107,41 @@ def scan(detect: Callable[[str], Tuple[Optional[str], Any]], root_of: Callable[[
         except Exception:
             continue   # okunamayan klasör taramayı durdurmaz
     return sorted(games, key=lambda g: g["title"].casefold())
+
+
+def running_under(root: Path) -> List[str]:
+    """root klasöründen (alt klasörler dahil) çalışan programların adları: oyun açık mı. Oyunlar çeviriyi açılışta
+    yüklediği için açık oyunda yeni çeviri yeniden başlatınca görünür. Windows dışında ya da hata olursa boş."""
+    if os.name != "nt":
+        return []
+    from ctypes import wintypes
+    try:
+        psapi, kernel32 = ctypes.WinDLL("psapi"), ctypes.WinDLL("kernel32")
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                                        ctypes.POINTER(wintypes.DWORD))
+        pids = (wintypes.DWORD * 8192)()
+        needed = wintypes.DWORD()
+        if not psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(needed)):
+            return []
+        base = os.path.normcase(os.path.abspath(root)).rstrip("\\/") + os.sep
+        own, names = os.getpid(), []
+        buffer = ctypes.create_unicode_buffer(32768)
+        for pid in pids[: needed.value // ctypes.sizeof(wintypes.DWORD)]:
+            if not pid or pid == own:
+                continue
+            handle = kernel32.OpenProcess(0x1000, False, pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                continue
+            try:
+                size = wintypes.DWORD(len(buffer))
+                if kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)) \
+                        and os.path.normcase(buffer.value).startswith(base):
+                    names.append(os.path.basename(buffer.value))
+            finally:
+                kernel32.CloseHandle(handle)
+        return names
+    except (OSError, AttributeError, ValueError):
+        return []

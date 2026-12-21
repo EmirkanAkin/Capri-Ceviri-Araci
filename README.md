@@ -20,13 +20,13 @@
   eklenir; her değişiklik tek tıkla geri alınır.
 - **Bulut ya da internetsiz:** Gemini, OpenAI, Claude, DeepL ve 11 bulut motoru daha; ya da bilgisayarında çalışan
   yerel modeller.
-- **Önce dene:** Büyük oyunlarda ilk 300 satırı çevirip oyunda bak, beğenirsen kaldığı yerden devam et. Karma
-  motorda kısa menü satırları yerel modelle çevrilir, ücret düşer.
-- **Düzelt ve paylaş:** Editör sorunlu ve tutarsız satırları işaretler, toplu bul-değiştir yapar, başka modellerle
-  karşılaştırır. Çevirini yama olarak, Capri'si olmayan arkadaşın için de tek zip olarak paylaşırsın; çeviri belleği
+- **Önce dene:** Büyük oyunlarda ilk 300 satırı (ya da yalnızca seçtiğin dosyaları) çevirip oyunda bak,
+  beğenirsen kaldığı yerden devam et. Karma motorda kısa menü satırları yerel modelle çevrilir, ücret düşer.
+- **Düzelt ve paylaş:** Editör sorunlu ve tutarsız satırları (sözlükteki adı kaybedenler dahil) işaretler, toplu
+  bul-değiştir yapar, başka modellerle karşılaştırır; kaydedilen değişiklikler adım adım geri alınır. Çevirini yama olarak, Capri'si olmayan arkadaşın için de tek zip olarak paylaşırsın; çeviri belleği
   TMX olarak dışa aktarılır.
 - **Ekran çevirisi:** Dosyası çevrilemeyen oyunlarda ekrandaki yazıyı okur. Oyun penceresini seçersen yalnız o
-  okunur ve altyazının yeri kendiliğinden bulunur.
+  okunur, altyazının yeri kendiliğinden bulunur, önizlemede düzeltilebilir ve oyun yeniden açılınca hatırlanır.
 - **Sade arayüz ve maskot:** Her şey tek bir sol menüde; koyu / açık tema, yazı boyutu ve klavyeyle tam kullanım.
   Maskot Capri ilk açılışta ve her sayfada yol gösterir.
 

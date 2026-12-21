@@ -73,6 +73,34 @@ def test_cloud_translation_keeps_tags_and_caches(tmp_path, fake_cloud):
     assert not providers.placeholders_valid("Hi {0}", "Selam")
 
 
+def test_cloud_failed_lines_get_a_second_round_and_a_reason(tmp_path, monkeypatch):
+    """İlk turda düşen satır küçük partilerle bir kez daha istenir; yine düşerse nedeni günlükte yazar."""
+    for heals in (True, False):
+        phase, logs = [1], []
+
+        def batch(provider, items, system, cfg):
+            if "flaky" in items and (phase[0] == 1 or not heals):
+                return None                                    # satır sayısı tutmayan yanıt
+            return [f"TR {s}" for s in items]
+
+        def log(line):
+            logs.append(line)
+            phase[0] = 2 if "küçük partilerle" in line else phase[0]
+
+        monkeypatch.setattr(providers, "_llm_batch", batch)
+        monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+        cache, failed = {}, set()
+        lines = [f"line {i}" for i in range(45)] + ["flaky"]
+        providers.translate_with_cloud("openai", lines, cache, tmp_path / "c.json",
+                                       providers.ProviderConfig(openai_key="k"), log=log, failed_out=failed)
+        assert cache["line 0"] == "TR line 0"
+        if heals:
+            assert not failed and cache["flaky"] == "TR flaky" and any("1/1 satır kurtarıldı" in s for s in logs)
+        else:
+            assert failed == {"flaky"} and any("geçersiz yanıt: 1" in s for s in logs), logs[-2:]
+            assert "flaky" not in json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
+
+
 def test_rpgmaker_end_to_end_with_openai(tmp_path, monkeypatch, fake_cloud):
     game = make_rpgmaker_game(tmp_path / "game")
     bridge = make_bridge(tmp_path, monkeypatch, model="openai")
@@ -333,3 +361,102 @@ def test_ocr_history_keeps_last_distinct_translations(tmp_path, monkeypatch):
     history = bridge.ocr_history()
     assert len(history) == 50 and history[0]["src"] == "line 59" and history[-1]["src"] == "line 10"
     assert bridge.ocr_history_clear() and bridge.ocr_history() == []
+
+
+def test_cloud_network_failure_is_not_split_and_comes_back_in_the_second_round(tmp_path, monkeypatch):
+    import requests
+    phase, first_round = [1], []
+
+    def batch(provider, items, system, cfg):
+        if phase[0] == 1:
+            first_round.append(len(items))
+            raise requests.ConnectionError("bağlantı yok")
+        return [f"TR {s}" for s in items]
+
+    def log(line):
+        phase[0] = 2 if "küçük partilerle" in line else phase[0]
+
+    monkeypatch.setattr(providers, "_llm_batch", batch)
+    monkeypatch.setattr(providers.time, "sleep", lambda s: None)
+    cache, failed = {}, set()
+    providers.translate_with_cloud("openai", [f"line {i}" for i in range(40)], cache, tmp_path / "c.json",
+                                   providers.ProviderConfig(openai_key="k"), log=log, failed_out=failed)
+    assert first_round == [40, 40, 40], "3 deneme, bölme yok"
+    assert not failed and cache["line 39"] == "TR line 39"
+
+
+def test_cloud_batches_are_sent_in_parallel_and_stop_is_honoured(tmp_path, monkeypatch):
+    import time
+    import threading
+    lock, active, peak, sent = threading.Lock(), [0], [0], []
+
+    def batch(provider, items, system, cfg):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+            sent.append(items[0])
+        time.sleep(0.05)
+        with lock:
+            active[0] -= 1
+        return [f"TR {s}" for s in items]
+
+    monkeypatch.setattr(providers, "_llm_batch", batch)
+    lines = [f"line {i}" for i in range(400)]                     # 10 parti
+    cache = {}
+    providers.translate_with_cloud("openai", lines, cache, tmp_path / "c.json", providers.ProviderConfig(openai_key="k"),
+                                   log=lambda s: None)
+    assert peak[0] == providers.cloud_parallel("openai") > 1 and cache["line 399"] == "TR line 399"
+    assert providers.cloud_parallel("custom") == 1, "kendi sunucusuna tek istek"
+
+    sent.clear()
+
+    class Stop(Exception):
+        pass
+
+    def progress(done, total):
+        raise Stop()
+
+    try:
+        providers.translate_with_cloud("openai", [f"other {i}" for i in range(400)], {}, tmp_path / "d.json",
+                                       providers.ProviderConfig(openai_key="k"), log=lambda s: None, progress=progress)
+    except Stop:
+        pass
+    time.sleep(0.2)
+    assert len(sent) <= 1 + 2 * providers.cloud_parallel("openai"), "durdurunca sıradaki partiler gönderilmez"
+
+
+def test_running_game_is_found_by_its_folder(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import game_scanner
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"], creationflags=0x08000000)
+    try:
+        import time
+        deadline = time.time() + 5
+        found = []
+        while time.time() < deadline and not found:
+            found = game_scanner.running_under(Path(sys.executable).parent)
+        assert Path(sys.executable).name.lower() in [n.lower() for n in found]
+        assert game_scanner.running_under(tmp_path) == []
+    finally:
+        child.kill()
+
+
+def test_translation_done_while_game_is_open_tells_to_restart_it(tmp_path, monkeypatch):
+    import game_scanner
+    bridge = make_bridge(tmp_path, monkeypatch, model="openai")
+    monkeypatch.setattr(game_scanner, "running_under", lambda root: ["Game.exe"])
+    bridge._warn_if_running({"root": str(tmp_path)})
+    assert any(n["title"] == "Oyun hâlâ açık" and "Game.exe" in n["text"] for n in notices(bridge))
+    monkeypatch.setattr(game_scanner, "running_under", lambda root: [])
+    before = len(notices(bridge))
+    bridge._warn_if_running({"root": str(tmp_path)})
+    assert len(notices(bridge)) == before
+
+
+def test_time_estimate_knows_cloud_requests_run_in_parallel(tmp_path, monkeypatch):
+    bridge = make_bridge(tmp_path, monkeypatch, model="openai")
+    assert bridge._workers("openai") == providers.cloud_parallel("openai") == 3
+    assert bridge._workers("custom") == 1 and bridge._workers("opus") == 1

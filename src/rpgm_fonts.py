@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Tuple
 
 from engine_common import FontChecker
 from fallback_font import TURKISH, download_noto
+from fileio import atomic_write_text
 
 LogFn = Callable[[str], None]
 FALLBACK_FILE = "CapriNotoSans.ttf"
@@ -115,7 +116,7 @@ def _write_preload(info: Any, need: Dict[str, str], chars: str) -> None:
     before = re.search(r"[ \t]*<script[^>]*src=[\"'][^\"']*(?:plugins|main)\.js[\"'][^>]*>", html, re.I)
     if before:
         html = html[:before.start()] + _loadfont_block(chars) + html[before.start():]
-    index.write_text(html, encoding="utf-8")
+    atomic_write_text(index, html)
 
 
 def _missing_in(paths: List[Path], chars: str) -> Tuple[List[str], bool]:
@@ -216,7 +217,7 @@ def apply_fix(info: Any, log: LogFn = print, download: Callable[[Path], None] | 
             # Capri bölümü her seferinde baştan yazılır: eski sürümün yalnız GameFont'a eklediği kural da güncellenir
             rules = "".join(f"@font-face {{\n    font-family: {family};\n    src: url(\"{FALLBACK_FILE}\");\n"
                             f"    unicode-range: {_unicode_range(letters)};\n}}\n" for family, letters in need.items())
-            css_path.write_text(css.split(MARK)[0].rstrip() + f"\n\n{MARK}\n{rules}", encoding="utf-8")
+            atomic_write_text(css_path, css.split(MARK)[0].rstrip() + f"\n\n{MARK}\n{rules}")
         if not preloaded:
             _write_preload(info, need, chars)
         log(f"Oyunun fontlarında olmayan harfler için yedek font eklendi (Noto Sans → fonts/{FALLBACK_FILE}; "
@@ -231,8 +232,8 @@ def apply_fix(info: Any, log: LogFn = print, download: Callable[[Path], None] | 
             return False
         advanced["fallbackFonts"] = MZ_FALLBACK
         compact = "\n" not in raw.strip()
-        system.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) if compact
-                          else json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(system, json.dumps(data, ensure_ascii=False, separators=(",", ":")) if compact
+                          else json.dumps(data, ensure_ascii=False, indent=2))
         log(f"Oyunun yedek font listesi boştu; eksik harfler için \"{MZ_FALLBACK}\" yazıldı.")
         return True
     return False

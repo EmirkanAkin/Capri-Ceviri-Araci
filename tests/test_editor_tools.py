@@ -5,7 +5,7 @@ import pytest
 
 import app_modern
 import editor_tools as et
-from test_app import make_bridge, make_rpgmaker_game
+from test_app import make_bridge, make_rpgmaker_game, run_sync
 
 
 def test_find_replace_skips_tags_and_respects_case_and_whole_word():
@@ -87,3 +87,88 @@ def test_bridge_tmx_import_skips_broken_tags(tmp_path, monkeypatch):
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["Hello"] == "Selam" and data["Hi {name}"] == "Selam {name}" and "Bad {x}" not in data
     assert app_modern.APP_VERSION
+
+
+def _write_terms(bridge, terms):
+    path = app_modern.project_glossary_path(app_modern.Path(bridge._game["root"]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"terms": terms}, ensure_ascii=False), encoding="utf-8")
+
+
+def test_inconsistent_tab_lists_lines_that_lose_a_glossary_term(tmp_path, monkeypatch):
+    cache = {"Talk to Elena now.": "Şimdi onunla konuş.", "Elena smiles.": "Elena gülümsüyor.",
+             "Ask Elena first.": "Önce ona sor.", "Rivermoor is far.": "Nehirkır uzakta.",
+             "Is Elena in Rivermoor?": "Elena Nehirkır'da mı?", "Save": "Kaydet", "save": "kurtar"}
+    bridge, path = _bridge_with_cache(tmp_path, monkeypatch, cache)
+    assert all(g.get("kind") != "term" for g in bridge.editor_inconsistent("ollama")), "sözlük yokken terim grubu yok"
+    _write_terms(bridge, {"Elena": "Elena", "Rivermoor": "Rivermoor"})
+    groups = bridge.editor_inconsistent("ollama")
+    terms = [g for g in groups if g.get("kind") == "term"]
+    assert [(g["key"], g["target"], g["count"]) for g in terms] == [("Elena", "Elena", 2), ("Rivermoor", "Rivermoor", 2)]
+    assert {x["src"] for x in terms[0]["items"]} == {"Talk to Elena now.", "Ask Elena first."}
+    assert groups[:2] == terms and len(groups) == 3, "terim grupları önce, sonra aynı cümlenin farklı çevirileri"
+    _write_terms(bridge, {"Elena": "Elena"})
+    assert [g["key"] for g in bridge.editor_inconsistent("ollama") if g.get("kind") == "term"] == ["Elena"], \
+        "sözlük değişince yeniden hesaplanır"
+
+
+def test_term_group_fix_sends_only_that_group(tmp_path, monkeypatch):
+    cache = {"Talk to Elena now.": "Şimdi onunla konuş.", "Rivermoor is far.": "Nehirkır uzakta.", "Hi.": "Hi."}
+    bridge, path = _bridge_with_cache(tmp_path, monkeypatch, cache)
+    _write_terms(bridge, {"Elena": "Elena", "Rivermoor": "Rivermoor"})
+    sent = []
+
+    def fake_complete(provider, system, user, cfg):
+        payload = json.loads(user)
+        sent.extend(p["en"] for p in payload)
+        return json.dumps([{"id": p["id"], "tr": "Şimdi Elena ile konuş."} for p in payload], ensure_ascii=False)
+
+    monkeypatch.setattr(app_modern.prov, "llm_complete", fake_complete)
+    monkeypatch.setattr(bridge, "_quality_provider", lambda: "openai")
+    run_sync(bridge, "editor_fix_review", "ollama", ["Talk to Elena now."])
+    assert sent == ["Talk to Elena now."], "yalnızca seçilen gruptaki satır gider"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["Talk to Elena now."] == "Şimdi Elena ile konuş." and saved["Rivermoor is far."] == "Nehirkır uzakta."
+    assert [g["key"] for g in bridge.editor_inconsistent("ollama") if g.get("kind") == "term"] == ["Rivermoor"]
+
+
+def test_saved_bulk_changes_can_be_undone_step_by_step(tmp_path, monkeypatch):
+    bridge, path = _bridge_with_cache(tmp_path, monkeypatch, {"Hi {name}": "Siz {name} gelin", "Go": "Siz gidin"})
+    read = lambda: json.loads(path.read_text(encoding="utf-8"))
+    assert bridge.editor_load("ollama")["undo"] == "" and not bridge.editor_undo("ollama")["ok"]
+    bridge.editor_replace("ollama", "siz", "sen", apply=True)
+    bridge.editor_save("ollama", {"Go": "Git", "New": "Yeni"})
+    assert bridge.editor_load("ollama")["undo"] == "Elle düzenleme"
+    assert bridge.editor_undo("ollama")["msg"] == "Geri alındı: Elle düzenleme (2 satır)"
+    assert read() == {"Hi {name}": "sen {name} gelin", "Go": "sen gidin"}, "önbellekte olmayan satır silinir"
+    assert bridge.editor_load("ollama")["undo"] == "Bul ve değiştir"
+    bridge.editor_undo("ollama")
+    assert read() == {"Hi {name}": "Siz {name} gelin", "Go": "Siz gidin"}
+    assert bridge.editor_load("ollama")["undo"] == ""
+
+
+def test_undo_leaves_lines_changed_later_alone_and_restores_review(tmp_path, monkeypatch):
+    bridge, path = _bridge_with_cache(tmp_path, monkeypatch, {"Go": "Go", "Stay": "Kal"})
+    review_file = app_modern.review_path_for(path)
+    review_file.parent.mkdir(parents=True, exist_ok=True)
+    review_file.write_text(json.dumps(["Go"]), encoding="utf-8")
+    bridge.editor_save("ollama", {"Go": "Git", "Stay": "Dur"})
+    assert not review_file.exists()
+    cache = json.loads(path.read_text(encoding="utf-8"))
+    cache["Stay"] = "Bekle"                                           # sonradan yeni çeviri geldi
+    path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    assert bridge.editor_undo("ollama")["msg"].endswith("(1 satır)")
+    assert json.loads(path.read_text(encoding="utf-8")) == {"Go": "Go", "Stay": "Bekle"}
+    assert json.loads(review_file.read_text(encoding="utf-8")) == ["Go"], "inceleme listesi geri gelir"
+
+
+def test_undo_history_is_capped(tmp_path, monkeypatch):
+    bridge, path = _bridge_with_cache(tmp_path, monkeypatch, {"A": "a"})
+    monkeypatch.setattr(app_modern, "UNDO_STEPS", 3)
+    for i in range(5):
+        bridge.editor_save("ollama", {"A": f"a{i}"})
+    history = json.loads(app_modern.undo_path_for(path).read_text(encoding="utf-8"))
+    assert [h["lines"]["A"][1] for h in history] == ["a2", "a3", "a4"]
+    monkeypatch.setattr(app_modern, "UNDO_LINES", 1)
+    bridge.editor_save("ollama", {"A": "b", "B": "c"})
+    assert len(json.loads(app_modern.undo_path_for(path).read_text(encoding="utf-8"))) == 1, "en yeni adım hep kalır"

@@ -2,6 +2,7 @@
 modele göndermeden hemen önce uyguladığı ortak kurallar.
 
 - Deneme: yalnızca ilk N yeni satır modele gider; kalanlar önbelleğe girmez, sonraki tam çeviride çevrilir.
+- Dosya seçimi: seçilmeyen dosyalardaki satırlar (exclude) bu çalışmada modele gitmez; sonraki çeviride çevrilir.
 - Karma motor: kısa arayüz satırları (menü, düğme, eşya adı) hazır yerel modelle çevrilir; diyaloglar seçili motorla.
 - Bağlam: her paketin ilk satırından önce oyunda geçen iki satır, çevrilmeyecek bağlam olarak isteme eklenir.
 
@@ -14,7 +15,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional
 
 LogFn = Callable[[str], None]
 SHORT_MAX_CHARS = 28
@@ -29,17 +30,27 @@ class Plan:
     limit: Optional[int] = None                                   # deneme: kalan yeni satır hakkı
     short_translate: Optional[Callable[[List[str]], Dict[str, str]]] = None
     context: Dict[str, List[str]] = field(default_factory=dict)
-    skipped: int = 0                                              # deneme sınırı yüzünden bekleyen satır
+    skipped: int = 0                                              # deneme sınırı ya da dosya seçimi yüzünden bekleyen satır
+    sent: int = 0                                                 # modele gönderilen satır
+    outputs: set = field(default_factory=set)                     # oyunda duran eski çeviriler (one_line): kaynak sayılmaz
+    exclude: set = field(default_factory=set)                     # seçilmeyen dosyalardaki satırlar: bu çalışmada çevrilmez
     short_done: int = 0                                           # karma motorla çevrilen kısa satır
 
 
 _plan = Plan()
 
 
-def begin(limit: Optional[int] = None, short_translate: Optional[Callable[[List[str]], Dict[str, str]]] = None) -> Plan:
+def begin(limit: Optional[int] = None, short_translate: Optional[Callable[[List[str]], Dict[str, str]]] = None,
+          exclude: Optional[set] = None, outputs: Optional[Iterable[str]] = None) -> Plan:
     global _plan
-    _plan = Plan(limit=limit, short_translate=short_translate)
+    _plan = Plan(limit=limit, short_translate=short_translate, exclude=set(exclude or ()),
+                 outputs={one_line(t) for t in outputs or ()})
     return _plan
+
+
+def one_line(text: str) -> str:
+    """Satır kaydırması ve boşluk farkı yok sayılmış metin (oyuna yazılırken satırlar yeniden bölünebilir)."""
+    return " ".join(text.split())
 
 
 def end() -> Plan:
@@ -74,6 +85,17 @@ def prepare(missing: List[str], order: Optional[List[str]], cache: dict, cache_p
     order: satırların oyundaki sırası (bağlam için)."""
     plan = _plan
     plan.context = context_map(order) if order else {}
+    if plan.outputs and missing:
+        fresh = [s for s in missing if one_line(s) not in plan.outputs]
+        if len(fresh) < len(missing):
+            log(f"{len(missing) - len(fresh)} satır önceki çalışmada zaten çevrilmiş; yeniden gönderilmedi.")
+            missing = fresh
+    if plan.exclude and missing:
+        kept = [s for s in missing if s not in plan.exclude]
+        if len(kept) < len(missing):
+            plan.skipped += len(missing) - len(kept)
+            log(f"Dosya seçimi: seçilmeyen dosyalardaki {len(missing) - len(kept)} satır sonraki çeviriye kaldı.")
+            missing = kept
     if plan.short_translate and missing:
         short = [s for s in missing if is_short(s)]
         got: Dict[str, str] = {}
@@ -96,6 +118,7 @@ def prepare(missing: List[str], order: Optional[List[str]], cache: dict, cache_p
             log(f"Deneme çevirisi: {plan.limit} satır çevrilecek, {len(missing) - plan.limit} satır sonraki çeviriye kaldı.")
             missing = missing[:plan.limit]
         plan.limit -= len(missing)
+    plan.sent += len(missing)
     return missing
 
 

@@ -278,6 +278,7 @@ function heroActive(p) {
   const reanalyze = `<button class="ghost" data-action="analyze">${icon("scan")}Yeniden analiz</button>`;
   // Büyük oyunlarda önce küçük bir parça: oyunda bakılır, beğenilirse "Kaldığı yerden devam et"
   const trial = `<button class="ghost" data-action="translate-trial" title="Önce ilk satırları çevirip oyunda bak; beğenirsen kalanını çevir">${icon("play")}İlk ${fmt(TRIAL_LINES)} satırı dene</button>`;
+  const pick = p.engine !== "unreal" && p.engine ? `<button class="ghost" data-action="translate-pick" title="Yalnızca seçtiğin dosyaları (ör. ilk bölüm, haritalar ya da sahneler) çevir; kalanı sonra kaldığı yerden">${icon("folder")}Dosya seç</button>` : "";
   const bx = S.analysis && S.analysis.bepinex;
   const bepinex = !bx || !bx.needed ? ""
     : !bx.installed ? `<button class="ghost" data-action="bepinex-install">${icon("download")}BepInEx kur</button>`
@@ -320,14 +321,14 @@ function heroActive(p) {
     const pct = p.paused_total ? Math.round((p.paused_done / p.paused_total) * 100) : 0;
     return { tag: "Durduruldu", tone: "warn",
       desc: pct ? `%${pct} tamamlanmıştı. Devam edince kaldığı yerden sürer, tekrar ödemezsin.` : "Devam edince kaldığı yerden sürer, tekrar ödemezsin.",
-      actions: `<button class="cta" data-action="translate">${icon("play")}Kaldığı yerden devam et</button>${bepinex}${reanalyze}${editor}${restore}` };
+      actions: `<button class="cta" data-action="translate">${icon("play")}Kaldığı yerden devam et</button>${pick}${bepinex}${reanalyze}${editor}${restore}` };
   }
   const est = S.analysis && S.analysis.estimate;
   const desc = est && est.pending && est.text ? `Çeviriye hazır: ${fmt(est.pending)} satır, ${est.text}. İstediğin an durdurabilirsin.`
     : est && est.lines && !est.pending ? "Tüm satırlar önbellekte hazır; çeviri birkaç saniyede biter, API harcanmaz."
     : "Tek tıkla çevir; istediğin an durdur, düzelt ya da orijinal dosyalarına dön.";
   return { tag: p.status === "restored" ? "Orijinal dosyalar" : "Çeviriye hazır", tone: "", desc,
-    actions: `<button class="cta" data-action="translate">${icon("play")}Çeviriyi başlat</button>${est && est.pending > TRIAL_LINES * 2 ? trial : ""}${bepinex}${reanalyze}${editor}${play}${restore}` };
+    actions: `<button class="cta" data-action="translate">${icon("play")}Çeviriyi başlat</button>${est && est.pending > TRIAL_LINES * 2 ? trial : ""}${pick}${bepinex}${reanalyze}${editor}${play}${restore}` };
 }
 
 const STEPS = [["backup", "Yedek"], ["prepare", "Hazırlık"], ["translate", "Çeviri"], ["write", "Yazma"]];
@@ -456,6 +457,8 @@ function syncSettingsUi() {
   $("#memoryToggle").checked = S.settings.memory !== false;
   $("#namesToggle").checked = S.settings.auto_names !== false;
   $("#hybridToggle").checked = !!S.settings.hybrid;
+  $("#hybridEngineRow").hidden = !S.settings.hybrid;
+  $("#hybridEngine").value = S.settings.hybrid_engine || "auto";
   const p = PROVIDERS.find((x) => x.id === S.settings.model);
   const [st] = providerStatus(S.settings.model);
   $("#modelHint").textContent = p ? `${p.tag} · ${st}` : "";
@@ -616,10 +619,129 @@ const openProject = async (path) => {
 const pickFolder = async () => selectProject(await call("pick_folder"));
 /* Düğme anında tepki verir; arka plandan gelen olaylar durumu doğrular. */
 const TRIAL_LINES = 300;
-async function startTranslate(trial = 0) {
+async function startTranslate(trial = 0, only = null) {
   Object.assign(S, { busy: true, busyLabel: "Çeviri", taskStart: Date.now(), taskError: null, stage: null, progress: null });
   renderHero(); renderEngineCard();
-  if ((await call("translate", trial)) !== true) { S.busy = false; S.busyLabel = ""; renderHero(); renderEngineCard(); }
+  if ((await call("translate", trial, only)) !== true) { S.busy = false; S.busyLabel = ""; renderHero(); renderEngineCard(); }
+}
+
+/* Dosya seçerek çeviri: oyunun betik / harita / sahne dosyaları listelenir, yalnızca seçilenlerin satırları çevrilir */
+async function openScriptPicker() {
+  const files = (await call("translatable_files")) || [];
+  if (!files.length) { toast({ title: "Çevrilecek dosya bulunamadı", tone: "warn" }); return; }
+  const renpy = files.some((f) => f.size !== undefined);
+  const kb = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(1).replace(".", ",")} MB` : `${fmt(Math.max(1, Math.round(n / 1024)))} KB`;
+  const wrap = document.createElement("div");
+  wrap.className = "modal-wrap";
+  wrap.innerHTML = `<div class="modal pick-modal" role="dialog" aria-modal="true"><h3>Çevrilecek dosyaları seç</h3>
+    <p>Yalnızca seçtiğin dosyaların satırları çevrilir. Kalanı sonra "Kaldığı yerden devam et" ile çevrilir; çevrilen satırlar için yeniden ödemezsin.</p>
+    ${renpy ? `<p>Oyunun ortak menü metinleri her zaman çevrilir.</p>` : ""}
+    <div class="pick-tools"><button class="btn sm" data-pick-all="1">Tümünü seç</button><button class="btn sm" data-pick-all="0">Hiçbirini</button><span class="pick-count"></span></div>
+    <div class="pick-list">${files.map((f) => `<label class="pick-row"><input type="checkbox" value="${esc(f.name)}"><span class="pick-name"><span data-no-i18n>${esc(f.name)}</span>${f.label ? ` <span class="pick-label" data-no-i18n>${esc(f.label)}</span>` : ""}</span><span class="pick-size">${f.lines !== undefined ? `${fmt(f.lines)} satır` : kb(f.size)}</span></label>`).join("")}</div>
+    <div class="row-actions"><button class="btn" data-pick-cancel>Vazgeç</button><button class="btn lime" data-pick-go disabled>${icon("play")}Seçilenleri çevir</button></div></div>`;
+  const boxes = () => [...wrap.querySelectorAll(".pick-list input")];
+  const sync = () => {
+    const n = boxes().filter((b) => b.checked).length;
+    wrap.querySelector(".pick-count").textContent = `${fmt(n)} / ${fmt(files.length)} dosya`;
+    wrap.querySelector("[data-pick-go]").disabled = !n;
+  };
+  wrap.addEventListener("change", sync);
+  wrap.addEventListener("click", (ev) => {
+    const all = ev.target.closest("[data-pick-all]");
+    if (all) { boxes().forEach((b) => { b.checked = all.dataset.pickAll === "1"; }); sync(); return; }
+    if (ev.target === wrap || ev.target.closest("[data-pick-cancel]")) { wrap.remove(); return; }
+    if (ev.target.closest("[data-pick-go]")) {
+      const chosen = boxes().filter((b) => b.checked).map((b) => b.value);
+      wrap.remove();
+      if (chosen.length) startTranslate(0, chosen);
+    }
+  });
+  wrap.addEventListener("keydown", (ev) => { if (ev.key === "Escape") wrap.remove(); });
+  document.body.appendChild(wrap);
+  sync();
+  wrap.querySelector("[data-pick-all]").focus();
+}
+
+/* Ekran çevirisi: izlenecek alan, oyun penceresinin görüntüsü üzerinde sürüklenerek (ya da ok tuşlarıyla) ayarlanır */
+const AREA_MIN = 0.02;
+const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
+const AREA_NOTE = { found: "Altyazı bulundu. Kutuyu sürükleyerek ya da köşelerinden çekerek düzeltebilirsin.",
+  saved: "Bu pencerede en son izlediğin alan. Oyun değiştiyse “Yeniden bul”a bas.",
+  none: "Altyazı bulunamadı. Kutuyu konuşmaların çıktığı yere sen taşı." };
+function moveArea([x, y, w, h], dx, dy, grip) {
+  if (!grip) return [clamp(x + dx, 0, 1 - w), clamp(y + dy, 0, 1 - h), w, h];
+  let [x1, y1] = [x + w, y + h];
+  if (grip.includes("w")) x = clamp(x + dx, 0, x1 - AREA_MIN);
+  if (grip.includes("e")) x1 = clamp(x1 + dx, x + AREA_MIN, 1);
+  if (grip.includes("n")) y = clamp(y + dy, 0, y1 - AREA_MIN);
+  if (grip.includes("s")) y1 = clamp(y1 + dy, y + AREA_MIN, 1);
+  return [x, y, x1 - x, y1 - y];
+}
+function openAreaPicker(first) {
+  const wrap = document.createElement("div");
+  wrap.className = "modal-wrap";
+  wrap.innerHTML = `<div class="modal area-modal" role="dialog" aria-modal="true"><h3>İzlenecek alan</h3>
+    <p class="area-note"></p>
+    <div class="area-stage"><img alt="" draggable="false"><div class="area-box" tabindex="0" role="group" aria-label="İzlenecek alan">
+      ${["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((g) => `<i data-grip="${g}"></i>`).join("")}</div></div>
+    <div class="area-read"><span>Bu alanda okunan</span><b data-no-i18n></b></div>
+    <p class="area-keys">Ok tuşları kutuyu taşır, Shift + ok tuşları boyutunu değiştirir.</p>
+    <div class="row-actions"><button class="btn" data-area="search">Yeniden bul</button><span class="grow"></span><button class="btn" data-area="cancel">Vazgeç</button><button class="btn lime" data-area="go">${icon("pin")}İzlemeye başla</button></div></div>`;
+  const q = (s) => wrap.querySelector(s);
+  const [stage, box, read] = [q(".area-stage"), q(".area-box"), q(".area-read b")];
+  let area, drag = null, timer = null, turn = 0;
+  const showText = (text) => { read.textContent = text || "—"; };
+  const draw = () => ["left", "top", "width", "height"].forEach((k, i) => { box.style[k] = `${area[i] * 100}%`; });
+  const reread = () => {
+    clearTimeout(timer);
+    const mine = ++turn;                                       /* geç gelen eski okuma yenisinin üstüne yazmasın */
+    timer = setTimeout(async () => { const text = await call("ocr_area_text", area); if (mine === turn) showText(text); }, 250);
+  };
+  const load = (r) => {
+    turn++;
+    area = r.area;
+    q("img").src = r.image;
+    q(".area-note").textContent = AREA_NOTE[r.origin];
+    showText(r.text);
+    draw();
+  };
+  const close = (chosen) => { clearTimeout(timer); turn++; wrap.remove(); call("ocr_area_watch", chosen); };
+  box.addEventListener("pointerdown", (ev) => {
+    if (ev.button) return;
+    ev.preventDefault();
+    box.focus();
+    box.setPointerCapture(ev.pointerId);
+    drag = { x: ev.clientX, y: ev.clientY, from: area, grip: ev.target.dataset.grip || "" };
+  });
+  box.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    const r = stage.getBoundingClientRect();
+    area = moveArea(drag.from, (ev.clientX - drag.x) / r.width, (ev.clientY - drag.y) / r.height, drag.grip);
+    draw();
+  });
+  for (const name of ["pointerup", "pointercancel"]) box.addEventListener(name, () => { if (drag) { drag = null; reread(); } });
+  wrap.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { close(null); return; }
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+    if (!step || ev.target !== box) return;
+    ev.preventDefault();
+    area = moveArea(area, step[0] * 0.01, step[1] * 0.01, ev.shiftKey ? "se" : "");
+    draw();
+    reread();
+  });
+  wrap.addEventListener("click", async (ev) => {
+    const act = ev.target.closest("[data-area]");
+    if (!act) return;
+    if (act.dataset.area !== "search") { close(act.dataset.area === "go" ? area : null); return; }
+    act.disabled = true;
+    const r = await call("ocr_area_preview", 0, true);
+    act.disabled = false;
+    if (r && r.ok && wrap.isConnected) load(r);
+    else if (r && !r.ok) toast({ title: "Pencere önizlemesi açılamadı", text: r.error, tone: "warn" });
+  });
+  load(first);
+  document.body.appendChild(wrap);
+  box.focus();
 }
 
 /* ── Toplu çeviri ──────────────────────────────────────────────────── */
@@ -732,6 +854,7 @@ async function loadEditor(reset) {
   ed.incons = incons || [];
   if (!res) return;
   ed.total = res.total;
+  ed.undo = res.undo || "";
   ed.items = reset ? res.items : ed.items.concat(res.items);
   renderEditor();
 }
@@ -772,6 +895,7 @@ function renderEditor() {
       <div class="filters" role="tablist">${tabs}</div>
       ${tab === "review" && source.review ? `<button class="btn" id="edFix" ${S.busy ? "disabled" : ""} title="Turuncu satırları sorunlarıyla birlikte bir sohbet modeline (Gemini, OpenAI, Claude, Ollama, yerel Gemma 4) düzelttirir">${icon("sparkle")}İncelenmelileri düzelt</button>` : ""}
       <span class="tx-spacer"></span>
+      ${ed.undo ? `<button class="btn" id="edUndo" ${S.busy ? "disabled" : ""} title="Geri al: ${esc(ed.undo)}" aria-label="Geri al: ${esc(ed.undo)}">${icon("undo")}Geri al</button>` : ""}
       ${ed.sources.length > 1 ? `<select class="input" id="edModel" aria-label="Çeviri motoru">${ed.sources.map((x) => `<option value="${x.model}" ${x.model === ed.model ? "selected" : ""}>${esc(x.label)}</option>`).join("")}</select>` : ""}
       <input class="input ed-search" id="edSearch" placeholder="Kaynak veya çeviride ara" value="${esc(ed.query)}" spellcheck="false">
       <button class="btn ${ed.find ? "on" : ""}" id="edFindBtn" aria-expanded="${!!ed.find}">${icon("search")}Bul ve değiştir</button>
@@ -802,11 +926,21 @@ function findBox(f) {
   </div>`;
 }
 
+/* Tutarsız sekmesi: sözlükteki terimi kaybeden satırlar, terim başına bir grup */
+function termGroup(g, gi) {
+  const more = g.count - g.items.length;
+  return `<section class="inc-group">
+      <div class="inc-head">${icon("book")}<span>Sözlük</span><span data-no-i18n><b>${esc(g.key)}</b> → <b>${esc(g.target)}</b></span><span class="muted">${fmt(g.count)} satırda çeviride yok</span></div>
+      <div class="inc-rows">${g.items.map((x) => `<div class="inc-row"><span class="cell-src selectable">${highlightTags(x.src)}</span><span class="selectable">${esc(x.tr)}</span></div>`).join("")}${more > 0 ? `<div class="field-hint">…ve ${fmt(more)} satır daha</div>` : ""}</div>
+      <div class="inc-act"><button class="btn sm lime" data-term-fix="${gi}" ${S.busy ? "disabled" : ""} title="Bu satırları sözlükteki karşılığı kullanarak bir sohbet modeline düzelttirir">${icon("sparkle")}Sözlükle düzelt</button></div>
+    </section>`;
+}
+
 /* Tutarsız sekmesi: aynı sayılan satırların farklı çevirileri; önerilen çeviri düzenlenip hepsine verilir */
 function inconsBox(groups) {
   if (!groups.length) return `<div class="empty">Tutarsız çeviri yok. Aynı cümlenin her yerde aynı çevrildiği görülüyor.</div>`;
-  return `<div class="inc-list">${groups.map((g, gi) => `<section class="inc-group">
-      <div class="inc-rows">${g.items.map((x) => `<div class="inc-row"><span class="cell-src selectable">${highlightTags(x.src)}</span><span>${esc(x.tr)}</span></div>`).join("")}</div>
+  return `<div class="inc-list">${groups.map((g, gi) => g.kind === "term" ? termGroup(g, gi) : `<section class="inc-group">
+      <div class="inc-rows">${g.items.map((x) => `<div class="inc-row"><span class="cell-src selectable">${highlightTags(x.src)}</span><span class="selectable">${esc(x.tr)}</span></div>`).join("")}</div>
       <div class="inc-act"><input class="input" data-inc-best="${gi}" value="${esc(g.best)}" aria-label="Önerilen çeviri" spellcheck="false">
         <button class="btn sm lime" data-unify="${gi}">${icon("check")}Hepsini bununla eşle</button></div>
     </section>`).join("")}</div>`;
@@ -1624,6 +1758,15 @@ document.addEventListener("click", async (ev) => {
       break;
     case "translate": startTranslate(); break;
     case "translate-trial": startTranslate(TRIAL_LINES); break;
+    case "translate-pick": {            /* büyük oyunda dosyaların okunması sürebilir */
+      const label = el.innerHTML;
+      el.disabled = true;
+      el.innerHTML = `<span class="spinner"></span>${I18N.t("Dosyalar okunuyor…")}`;
+      await openScriptPicker();
+      el.disabled = false;
+      el.innerHTML = label;
+      break;
+    }
     case "cancel": S.cancelling = true; renderHero(); call("cancel"); break;
     case "show-log": S.drawerTab = "log"; toggleDrawer(true); renderDrawer(); break;
     case "open-game": { const a = activeProject(); if (a) call("open_path", a.path); break; }
@@ -1692,9 +1835,10 @@ document.addEventListener("click", async (ev) => {
     case "ocr-windows": loadOcrWindows(); break;
     case "ocr-auto":
       el.disabled = true;
-      call("ocr_auto_region", Number($("#ocrWindow").value)).then((r) => {
+      call("ocr_area_preview", Number($("#ocrWindow").value)).then((r) => {
         el.disabled = false;
-        if (r && !r.ok) toast({ title: "Altyazı bulunamadı", text: r.error, tone: "warn" });
+        if (r && r.ok) openAreaPicker(r);
+        else if (r) toast({ title: "Pencere önizlemesi açılamadı", text: r.error, tone: "warn" });
       });
       break;
     default: break;
@@ -1793,6 +1937,16 @@ $("#page-editor").addEventListener("click", async (ev) => {
     if (!g || !chosen) return;
     const res = await call("editor_unify", ed.model, g.items.map((x) => x.src), chosen);
     if (res) { toast({ title: res.msg, tone: res.ok ? "ok" : "error" }); loadEditor(true); }
+  }
+  if (btn.id === "edUndo" && !unsaved()) {
+    const res = await call("editor_undo", ed.model);
+    if (res) { toast({ title: res.msg, tone: res.ok ? "ok" : "warn" }); loadEditor(true); }
+    return;
+  }
+  if (btn.dataset.termFix !== undefined && !unsaved()) {
+    const g = ed.incons[Number(btn.dataset.termFix)];
+    if (g) call("editor_fix_review", ed.model, g.items.map((x) => x.src));
+    return;
   }
   if (btn.id === "edFix") {
     if (Object.keys(ed.dirty).length) { toast({ title: "Önce değişiklikleri kaydet", tone: "warn" }); return; }
@@ -1907,7 +2061,8 @@ $("#soundToggle").addEventListener("change", (e) => updateSettings({ sound: e.ta
 $("#notifyToggle").addEventListener("change", (e) => updateSettings({ notify: e.target.checked }));
 $("#memoryToggle").addEventListener("change", (e) => updateSettings({ memory: e.target.checked }));
 $("#namesToggle").addEventListener("change", (e) => updateSettings({ auto_names: e.target.checked }));
-$("#hybridToggle").addEventListener("change", (e) => updateSettings({ hybrid: e.target.checked }));
+$("#hybridToggle").addEventListener("change", (e) => { $("#hybridEngineRow").hidden = !e.target.checked; updateSettings({ hybrid: e.target.checked }); });
+$("#hybridEngine").addEventListener("change", (e) => updateSettings({ hybrid_engine: e.target.value }));
 $("#ocrSpeakToggle").addEventListener("change", (e) => updateSettings({ ocr_speak: e.target.checked }));
 $("#updateBtn").addEventListener("click", () => openUpdate(!(S.update && S.update.available)));
 /* Açılır menüler (Editör'deki dışa / içe aktar): düğmeyle açılır, dışarı ya da bir seçeneğe tıklayınca kapanır */
@@ -2357,7 +2512,7 @@ const PAGE_TOURS = {
   ocr: [
     ['#page-ocr [data-action="ocr-once"]', "Ekran Çevirisi", "Ekran Çevirisi, dosyası çevrilemeyen oyunlar içindir: ekrandaki yazıyı okur (OCR) ve çevirisini hemen yanında gösterir."],
     ['#page-ocr [data-action="ocr-pin"]', "Nasıl kullanılır?", "Kısayola bas (varsayılan Ctrl+Shift+T) ve çevrilecek alanı fareyle seç. Sabit modda seçtiğin alan izlenir, metin değiştikçe kendiliğinden çevrilir."],
-    ["#ocrWindow", "Oyun penceresi", "Oyunun penceresini listeden seç: yalnız o okunur. “Altyazıyı bul” konuşma alanını kendisi bulup izlemeye başlar."],
+    ["#ocrWindow", "Oyun penceresi", "Oyunun penceresini listeden seç: yalnız o okunur. “Altyazıyı bul” konuşma alanını önizlemede gösterir; düzeltip izlemeye başlarsın."],
     [() => $("#ocrSpeakToggle") && $("#ocrSpeakToggle").closest("label"), "İpucu", "Sesli okumayı açarsan çeviriler sesli de okunur."],
   ],
 };
@@ -2376,5 +2531,5 @@ function renderTourButtons() {
 function maybePageTour(page) {
   if (!PAGE_TOURS[page] || !S.settings.tour_done || S.tour != null) return;
   if ((S.settings.tours_seen || []).includes(page)) return;
-  setTimeout(() => { if (S.tour == null && $(`#page-${page}`).classList.contains("active")) startTour(page); }, 0);
+  setTimeout(() => { if (S.tour == null && !$(".modal-wrap") && $(`#page-${page}`).classList.contains("active")) startTour(page); }, 0);
 }

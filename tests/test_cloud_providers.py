@@ -217,3 +217,39 @@ def test_renpy_templates_route_new_providers_to_the_cloud(tmp_path, monkeypatch)
     monkeypatch.setattr(providers, "translate_with_cloud", fake_cloud)
     engine_renpy.translate_templates(tl, tmp_path, tmp_path / "c.json", None, log=lambda s: None, model_kind="cohere")
     assert seen == ["cohere"] and 'e "TR Hello there."' in (tl / "a.rpy").read_text(encoding="utf-8")
+
+
+def test_renpy_line_left_untranslated_is_tried_again_on_the_next_run(tmp_path, monkeypatch):
+    """Çevrilemeyen satır kaynağıyla ve "bekliyor" işaretiyle yazılır; işaretsiz yazılsaydı dolu görünüp bir daha hiç
+    denenmezdi. Eski sürümlerin kaynağıyla yazdığı cümleler de yeniden çevrilir."""
+    import engine_renpy
+    tl = tmp_path / "tl" / "Turkish"
+    tl.mkdir(parents=True)
+    (tl / "a.rpy").write_text(
+        'translate Turkish s1:\n\n    # e "Hello there."\n    e ""\n\n'
+        'translate Turkish s2:\n\n    # e "Where did you put the keys yesterday?"\n    e ""\n\n'
+        'translate Turkish s3:\n\n    # e "I never said that to anyone before."\n'
+        '    e "I never said that to anyone before."\n\n'
+        'translate Turkish s4:\n\n    # e "Okay."\n    e "Okay."\n', encoding="utf-8")
+    rounds = []
+
+    def fake_cloud(provider, missing, cache, cache_path, failed_out=None, **kw):
+        rounds.append(sorted(missing))
+        for m in missing:
+            cache[m] = m if "keys" in m and len(rounds) == 1 else "TR " + m
+            if cache[m] == m:
+                failed_out.add(m)
+        return len(missing)
+
+    monkeypatch.setattr(providers, "translate_with_cloud", fake_cloud)
+    run = lambda: engine_renpy.translate_templates(tl, tmp_path, tmp_path / "c.json", None, log=lambda s: None,
+                                                   model_kind="cohere")
+    run()
+    text = (tl / "a.rpy").read_text(encoding="utf-8")
+    assert 'e "Where did you put the keys yesterday?"' + engine_renpy.PENDING_MARK in text
+    assert 'e "TR I never said that to anyone before."' in text, "eski sürümün İngilizce bıraktığı cümle"
+    assert 'e "Okay."\n' in text, "kısa / bilerek aynı bırakılan satıra dokunulmaz"
+    run()
+    text = (tl / "a.rpy").read_text(encoding="utf-8")
+    assert rounds[1] == ["Where did you put the keys yesterday?"]
+    assert 'e "TR Where did you put the keys yesterday?"\n' in text and engine_renpy.PENDING_MARK not in text

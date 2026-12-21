@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import text_discovery as td
+from fileio import atomic_write
 
 LogFn = Callable[[str], None]
 
@@ -337,7 +338,7 @@ def write_script_translations(data_dir: Path, translations: Dict[str, str], log:
             log(f"⚠ {path.name}: çeviri sonrası dosya yapısı tutmadı, bu dosya yazılmadı.")
             continue
         bom = "\ufeff" if raw.startswith(b"\xef\xbb\xbf") else ""
-        path.write_text(bom + result, encoding="utf-8", newline="")
+        atomic_write(path, (bom + result).encode("utf-8"), in_place_fallback=True)
         changed += count
     if changed:
         log(f"Eklenti dosyaları: {changed} metin yazıldı")

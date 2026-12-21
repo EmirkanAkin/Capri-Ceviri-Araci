@@ -293,3 +293,107 @@ def test_encrypted_kirikiri_archive_is_reported_not_broken(tmp_path, monkeypatch
     assert analysis["lines"] == 0 and "şifre" in analysis["advice"][0]["text"]
     run_sync(bridge, "translate")
     assert not (root / "patch.xp3").exists()
+
+
+def test_tyrano_trial_then_resume_does_not_translate_its_own_output(tmp_path, monkeypatch, fake_ollama):
+    """Deneme çevirisi oyunun dosyalarına yazılır; devam edince önce orijinaller geri gelir, yoksa denemede yazılan
+    satırlar yeniden kaynak sayılıp bir kez daha çevrilirdi ("TR(TR(...))")."""
+    root = _tyrano_game(tmp_path / "Demo")
+    bridge = make_bridge(tmp_path, monkeypatch, model="ollama")
+    _accept(bridge, monkeypatch)
+    monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(ollama_host=fake_ollama))
+    bridge._select_game(str(root))
+    run_sync(bridge, "analyze")
+    run_sync(bridge, "translate", 1)
+    assert bridge._library.get(str(root))["status"] == "paused"
+    run_sync(bridge, "translate")
+    text = (root / "data/scenario/scene.ks").read_text(encoding="utf-8")
+    cache = json.loads(bridge._cache_path().read_text(encoding="utf-8"))
+    assert bridge._library.get(str(root))["status"] == "translated"
+    assert "TR(TR(" not in text and not [k for k in cache if k.startswith("TR(")]
+    run_sync(bridge, "restore_backup", "")
+    assert "TR(" not in (root / "data/scenario/scene.ks").read_text(encoding="utf-8"), "yedek hâlâ orijinal"
+
+
+def test_tyrano_translates_only_the_chosen_scenario(tmp_path, monkeypatch, fake_ollama):
+    root = _tyrano_game(tmp_path / "Demo")
+    (root / "data/scenario/extra.ks").write_text("*extra\nまた明日ね。[p]\n", encoding="utf-8")
+    bridge = make_bridge(tmp_path, monkeypatch, model="ollama")
+    _accept(bridge, monkeypatch)
+    monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(ollama_host=fake_ollama))
+    bridge._select_game(str(root))
+    run_sync(bridge, "analyze")
+    names = [f["name"] for f in bridge.translatable_files()]
+    assert names == ["data/scenario/extra.ks", "data/scenario/scene.ks"], "metni olmayan dosya listelenmez"
+    bridge._game["texts"] = None                                   # analiz önbellekten gelmiş gibi
+    assert [f["name"] for f in bridge.translatable_files()] == names
+    run_sync(bridge, "translate", 0, ["data/scenario/scene.ks"])
+    assert bridge._library.get(str(root))["status"] == "paused"
+    assert "TR(" not in (root / "data/scenario/extra.ks").read_text(encoding="utf-8")
+    assert "TR(さて、ゲームを作ろう。[p])" in (root / "data/scenario/scene.ks").read_text(encoding="utf-8")
+    run_sync(bridge, "translate")
+    assert "TR(また明日ね。[p])" in (root / "data/scenario/extra.ks").read_text(encoding="utf-8")
+    scene = (root / "data/scenario/scene.ks").read_text(encoding="utf-8")
+    assert "TR(TR(" not in scene and bridge._library.get(str(root))["status"] == "translated"
+
+
+def test_resume_never_overwrites_an_updated_game_with_the_old_backup(tmp_path, monkeypatch, fake_ollama):
+    """Denemeden sonra oyun güncellenirse eski sürümün yedeği yeni dosyaların üzerine yazılmaz; geri yükleme de yeni
+    sürüme döner."""
+    root = _tyrano_game(tmp_path / "Demo")
+    bridge = make_bridge(tmp_path, monkeypatch, model="ollama")
+    _accept(bridge, monkeypatch)
+    monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(ollama_host=fake_ollama))
+    bridge._select_game(str(root))
+    run_sync(bridge, "analyze")
+    run_sync(bridge, "translate", 1)
+    assert bridge._library.get(str(root))["resume_stamp"]
+    scene = root / "data/scenario/scene.ks"
+    updated = (SCENE + "\n新しい章が始まる。[p]\n").encode()
+    scene.write_bytes(updated)                                     # mağaza güncellemesi
+    run_sync(bridge, "translate")
+    text = scene.read_text(encoding="utf-8")
+    assert "TR(新しい章が始まる。[p])" in text and "TR(TR(" not in text
+    run_sync(bridge, "restore_backup", "")
+    assert scene.read_bytes() == updated, "orijinale dönünce güncel sürüm gelir"
+
+
+def test_interrupted_run_leaves_no_stamp_to_misjudge(tmp_path, monkeypatch, fake_ollama):
+    """Yazma yarıda kesilirse parmak izi yoktur: dosyalar ne eski yedekle ezilir ne de "güncellendi" sayılır."""
+    root = _tyrano_game(tmp_path / "Demo")
+    bridge = make_bridge(tmp_path, monkeypatch, model="ollama")
+    _accept(bridge, monkeypatch)
+    monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(ollama_host=fake_ollama))
+    bridge._select_game(str(root))
+    run_sync(bridge, "analyze")
+    run_sync(bridge, "translate", 1)
+    seen = []
+
+    def stopped(game, failed):
+        seen.append(bridge._library.get(str(root))["resume_stamp"])
+        raise RuntimeError("kesildi")
+
+    monkeypatch.setattr(bridge, "_translate_tyrano", stopped)
+    try:
+        run_sync(bridge, "translate")
+    except RuntimeError:
+        pass
+    assert seen == [""] and not bridge._library.get(str(root)).get("files_changed_at")
+
+
+def test_resume_without_a_backup_does_not_translate_its_own_output(tmp_path, monkeypatch, fake_ollama):
+    """Yedek alma kapalıyken orijinaller geri gelemez: oyunda duran çeviriler tanınır, yeniden gönderilmez."""
+    root = _tyrano_game(tmp_path / "Demo")
+    bridge = make_bridge(tmp_path, monkeypatch, model="ollama", backup=False)
+    _accept(bridge, monkeypatch)
+    monkeypatch.setattr(app_modern.prov, "load_provider_config", lambda: providers.ProviderConfig(ollama_host=fake_ollama))
+    bridge._select_game(str(root))
+    run_sync(bridge, "analyze")
+    run_sync(bridge, "translate", 1)
+    assert not app_modern.list_game_backups(root)
+    run_sync(bridge, "translate")
+    text = (root / "data/scenario/scene.ks").read_text(encoding="utf-8")
+    cache = json.loads(bridge._cache_path().read_text(encoding="utf-8"))
+    assert "TR(さて、ゲームを作ろう。[p])" in text and "TR(TR(" not in text
+    assert not [k for k in cache if k.startswith("TR(")]
+    assert bridge._library.get(str(root))["status"] == "translated"

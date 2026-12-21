@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -467,6 +468,51 @@ def test_streaming_assets_are_written_and_backed_up(tmp_path, monkeypatch, fake_
     assert backups and backups[0]["files"] == 1, "5 GB'lık varlık değil, değişen dosya yedeklenmeli"
     bridge._restore_originals(bridge._game)
     assert path.read_bytes() == original
+
+
+def test_unity_translates_only_the_chosen_files(tmp_path, monkeypatch, fake_ollama):
+    bridge = _unity_bridge(tmp_path, monkeypatch, fake_ollama)
+    first = _unity_game(tmp_path / "Game")
+    second = first.with_name("chapter2.tsv")
+    second.write_bytes(b"a1\tClose the gate\r\na2\tHello there\r\n")
+    originals = first.read_bytes(), second.read_bytes()
+    bridge._select_game(str(tmp_path / "Game"))
+    names = [(f["name"], f["lines"]) for f in bridge.translatable_files()]
+    base = "Game_Data/StreamingAssets/"
+    assert names == [(base + "chapter2.tsv", 2), (base + "lang.tsv", 2)]
+    run_sync(bridge, "translate", 0, [base + "chapter2.tsv"])
+    assert b"TR(Close the gate)" in second.read_bytes()
+    assert b"\tOpen the gate" in first.read_bytes(), "seçilmeyen dosyanın satırı çevrilmez"
+    assert b"TR(Hello there)" in first.read_bytes(), "iki dosyada da geçen satır ikisinde de çevrilir"
+    assert bridge._library.get(bridge._game["root"])["status"] == "paused"
+    run_sync(bridge, "translate")
+    assert b"TR(Open the gate)" in first.read_bytes() and b"TR(TR(" not in first.read_bytes() + second.read_bytes()
+    bridge._restore_originals(bridge._game)
+    assert (first.read_bytes(), second.read_bytes()) == originals
+
+
+def test_unity_file_list_groups_scenes_and_text_assets(tmp_path, monkeypatch):
+    import types
+    import engine_unity as eu
+    _unity_game(tmp_path / "Game")
+    info = eu.detect_unity_game(tmp_path / "Game")
+    (info.data_dir / "globalgamemanagers").write_bytes(b"x")
+    build = types.SimpleNamespace(type=types.SimpleNamespace(name="BuildSettings"), read=lambda: types.SimpleNamespace(
+        scenes=["Assets/Scenes/Title.unity", "Assets/Scenes/Chapter 1.unity", "Assets/Scenes/Ending.unity"]))
+    monkeypatch.setattr(eu.UnityPy, "load", lambda path: types.SimpleNamespace(objects=[build]))
+    make = lambda source, asset, text, kind="typed": eu.UnityTextItem(source, asset, 0, "k", text, kind)
+    items = [make("resources.assets", "Story - English", "One", "tsv"), make("resources.assets", "Items", "Two", "tsv_col"),
+             make("resources.assets", "i2:55", "Three", "i2"), make("level10", "ui:level10:7", "Four"),
+             make("level2", "ui:level2:7", "Five"), make("level2", "ui:level2:8", "Five"), make("level2", "ui:level2:9", "Six"),
+             make("sharedassets1.assets", "comp:sharedassets1.assets:3", "Seven"), make("level1", "ui:level1:3", "  "),
+             make("data.unity3d", "ui:level0:4", "Eight")]
+    assert [(g["name"], g["lines"], g["label"]) for g in eu.file_groups(info, items)] == [
+        ("data.unity3d/level0", 1, "Title"), ("sharedassets1.assets", 1, "Chapter 1"), ("level2", 2, "Ending"), ("level10", 1, ""),
+        ("resources.assets", 1, ""), ("resources.assets/Items", 1, ""), ("resources.assets/Story - English", 1, "")]
+    monkeypatch.setattr(eu.UnityPy, "load", lambda path: 1 / 0)
+    assert eu.scene_names(info) == {0: "Title", 1: "Chapter 1", 2: "Ending"}, "bir kez okunur"
+    info.scenes = []
+    assert eu.scene_names(info) == {}, "sahne adları okunamazsa liste yine gelir"
 
 
 def test_il2cpp_declining_bepinex_still_writes_open_files(tmp_path, monkeypatch, fake_ollama):
@@ -1218,12 +1264,60 @@ def test_gemini_blocked_line_is_isolated_without_trying_every_model(tmp_path, mo
         return inner(req, timeout)
 
     monkeypatch.setattr(er.urllib.request, "urlopen", urlopen)
-    failed = set()
+    import translation_check
+    failed = translation_check.Failed()
     lines = [f"line {i}" for i in range(39)] + ["BAD"]
     cache = {}
     er.translate_with_gemini(lines, cache, tmp_path / "c.json", "k1", log=lambda s: None, failed_out=failed)
     assert failed == {"BAD"} and cache["line 0"] == "TR line 0"
+    assert failed.reasons == {"BAD": translation_check.BLOCKED} and translation_check.mostly_blocked(failed), \
+        "neden uygulamaya taşınır: bildirim yeniden denemeyi önermez"
     assert sum(1 for c in calls if c[0] == "blocked") <= 8, "engellenen satır için her model denenmemeli"
+
+
+def _flaky_gemini(tmp_path, monkeypatch, fails_in_retry: bool, lines=None):
+    """'flaky' satırı ilk turda hep geçersiz yanıt alır; yeniden deneme turunda düzelir (ya da düzelmez)."""
+    import json as _json
+    er, calls = _fake_gemini(monkeypatch, lambda model, n: "ok")
+    inner = er.urllib.request.urlopen
+    phase, logs = [1], []
+
+    def urlopen(req, timeout):
+        items = _json.loads(_json.loads(req.data)["contents"][0]["parts"][0]["text"].split("liste:\n", 1)[1])
+        if any(i.startswith("flaky") for i in items) and (phase[0] == 1 or fails_in_retry):
+            return type("R", (), {"read": lambda self: b'{"candidates": []}',
+                                  "__enter__": lambda self: self, "__exit__": lambda self, *a: False})()
+        return inner(req, timeout)
+
+    def log(line):
+        logs.append(line)
+        if "küçük partilerle" in line:
+            phase[0] = 2
+
+    monkeypatch.setattr(er.urllib.request, "urlopen", urlopen)
+    cache, failed = {}, set()
+    lines = lines or [f"line {i}" for i in range(9)] + ["flaky"]
+    er.translate_with_gemini(lines, cache, tmp_path / "c.json", "k1",
+                             log=log, failed_out=failed)
+    return cache, failed, logs
+
+
+def test_gemini_failed_lines_get_a_second_round_in_small_batches(tmp_path, monkeypatch):
+    cache, failed, logs = _flaky_gemini(tmp_path, monkeypatch, fails_in_retry=False)
+    assert not failed and cache["flaky"] == "TR flaky" and cache["line 0"] == "TR line 0"
+    assert any("1/1 satır kurtarıldı" in line for line in logs)
+
+
+def test_gemini_lines_left_untranslated_are_logged_with_their_reason(tmp_path, monkeypatch):
+    cache, failed, logs = _flaky_gemini(tmp_path, monkeypatch, fails_in_retry=True)
+    assert failed == {"flaky"} and cache["line 0"] == "TR line 0"
+    assert any("geçersiz yanıt: 1" in line for line in logs), logs[-3:]
+
+
+def test_gemini_second_round_runs_in_parallel_when_there_are_many_failed_lines(tmp_path, monkeypatch):
+    lines = [f"line {i}" for i in range(80)] + [f"flaky {i}" for i in range(20)]
+    cache, failed, logs = _flaky_gemini(tmp_path, monkeypatch, fails_in_retry=False, lines=lines)
+    assert not failed and cache["flaky 19"] == "TR flaky 19" and any("20/20 satır kurtarıldı" in s for s in logs)
 
 
 def test_renpy_turkish_survives_games_own_language_picker(tmp_path):
@@ -1257,3 +1351,26 @@ def test_mascot_frames_lists_only_extra_frames_of_existing_poses(tmp_path, monke
         (folder / f"{name}.webp").write_bytes(b"RIFF")
     monkeypatch.setattr(app_modern, "WEB_DIR", tmp_path)
     assert app_modern.mascot_frames() == ["selam_blink", "selam_talk"]
+
+
+def test_gemini_network_failure_is_not_split_into_dozens_of_requests(tmp_path, monkeypatch):
+    """Bağlantı kesintisinde parti bölünmez (eskiden 40 satır → 79 istek); satırlar sondaki küçük partili turda gelir."""
+    er, calls = _fake_gemini(monkeypatch, lambda model, n: "ok")
+    inner = er.urllib.request.urlopen
+    phase, first_round = [1], []
+
+    def urlopen(req, timeout):
+        if phase[0] == 1:
+            first_round.append(1)
+            raise urllib.error.URLError("bağlantı yok")
+        return inner(req, timeout)
+
+    def log(line):
+        phase[0] = 2 if "küçük partilerle" in line else phase[0]
+
+    monkeypatch.setattr(er.urllib.request, "urlopen", urlopen)
+    cache, failed = {}, set()
+    lines = [f"line {i}" for i in range(40)]
+    er.translate_with_gemini(lines, cache, tmp_path / "c.json", "k1", log=log, failed_out=failed)
+    assert len(first_round) <= 12 and not failed and cache["line 39"] == "TR line 39"
+    assert [n for _m, n, _t, _c in calls] == [8] * 5, "ikinci tur 8'lik partilerle"

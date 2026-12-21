@@ -1565,7 +1565,14 @@ def augment_ui_string_templates(
 PENDING_MARK = "  # capri:bekliyor"   # deneme çevirisinde henüz çevrilmeyen satır (sonraki çeviride çevrilir)
 
 
-def collect_empty_entries(root: Path):
+_LETTER = re.compile(r"[^\W\d_]")
+
+
+def collect_empty_entries(root: Path, translated: dict | None = None):
+    """(dosya, satır no, kaynak) listesi: boş ya da "bekliyor" işaretli çeviri satırları. translated (çeviri belleği)
+    verilirse kaynağıyla birebir aynı yazılmış, en az üç sözcüklü ve bellekte hiç olmayan satırlar da alınır: eski
+    sürümler çevrilemeyen satırı işaretsiz yazardı, dolu göründüğü için bir daha hiç denenmezdi. Modelin bilerek
+    aynen bıraktığı satır bellektedir, yeniden sorulmaz."""
     entries = []
     unparsed = []
     for path in sorted(root.rglob("*.rpy")):
@@ -1586,13 +1593,61 @@ def collect_empty_entries(root: Path):
             except (SyntaxError, ValueError):
                 continue
             if target_value != "" and not pending:
-                continue
+                if translated is None or target_value.count(" ") < 2 or target_value in translated:
+                    continue
+                if find_source_before(lines, index) != target_value or not _LETTER.search(target_value):
+                    continue
             source = find_source_before(lines, index)
             if source is None:
                 unparsed.append((path, index + 1))
             else:
                 entries.append((path, index, source))
     return entries, unparsed
+
+
+def script_names(info: GameInfo) -> list[dict]:
+    """Oyunun betik dosyaları (açık ve RPA içindeki; çeviri ve Capri dosyaları hariç): {name, size}. name uzantısız,
+    game klasörüne göre göreli yoldur; Ren'Py çeviri şablonunu aynı adla (tl/<dil>/<name>.rpy) üretir. Kaynağı
+    (.rpy) varsa onun boyutu, yoksa derlenmiş (.rpyc) dosyanınki verilir."""
+    found: dict[str, tuple[int, int]] = {}            # ad → (öncelik: rpy 0 / rpyc 1, boyut)
+
+    def add(rel: str, size: int) -> None:
+        rel = rel.replace("\\", "/").lstrip("/")
+        if rel.lower().startswith(("tl/", "renpy/")) or _is_support_script(rel.rsplit("/", 1)[-1]):
+            return
+        stem, _dot, ext = rel.rpartition(".")
+        rank = 0 if ext.lower() == "rpy" else 1
+        if stem and (stem not in found or rank < found[stem][0]):
+            found[stem] = (rank, size)
+
+    for ext in ("*.rpy", "*.rpyc"):
+        for path in info.game_dir.rglob(ext):
+            try:
+                add(path.relative_to(info.game_dir).as_posix(), path.stat().st_size)
+            except (OSError, ValueError):
+                continue
+    for archive in info.archives:
+        for name, chunks in archive.entries.items():
+            if str(name).lower().endswith((".rpy", ".rpyc")):
+                try:
+                    size = sum(int(chunk[1]) for chunk in chunks)
+                except (TypeError, ValueError, IndexError):
+                    size = 0
+                add(str(name), size)
+    return [{"name": name, "size": size} for name, (_rank, size) in sorted(found.items(), key=lambda x: x[0].lower())]
+
+
+def sources_outside(entries, tl_dir: Path, chosen: set[str], known: set[str]) -> set[str]:
+    """Seçilmeyen betik dosyalarının şablonlarında kalan kaynak satırlar (seçilen bir dosyada da geçenler hariç).
+    Oyunun betiklerine karşılık gelmeyen şablonlar (Ren'Py'nin ortak arayüz metinleri gibi) hep çevrilir."""
+    outside, inside = set(), set()
+    for path, _index, source in entries:
+        try:
+            name = Path(path).relative_to(tl_dir).with_suffix("").as_posix()
+        except ValueError:
+            name = ""
+        (outside if name in known and name not in chosen else inside).add(source)
+    return outside - inside
 
 
 _SAY_WHO = re.compile(r"^\s*([A-Za-z_]\w*)\b")
@@ -2323,6 +2378,7 @@ def translate_with_gemini(
     _logged_notes: set[str] = set()
     rechecked = [0]                        # denetimden geçemeyip başka modelle yeniden çevrilen satır
     repaired = [0, 0]                      # bozulmuş sözcük: [yeniden istenen, düzelen]
+    reason_of: dict[str, str] = {}         # çevrilemeyen satır → neden (translation_check.failure_summary)
     vocabulary = translation_check.Vocabulary((v for v in cache.values() if isinstance(v, str)), target_lang)
 
     def _log_once(key: str, text: str) -> None:
@@ -2347,6 +2403,7 @@ def translate_with_gemini(
         tried_keys: set[int] = set()
         # Geçici hata (dakikalık 15-RPM hız sınırı veya 503) — 15 sn sonra tekrar açılır
         temp_failed: dict[str, float] = {}
+        last_failure = [""]                 # son geçersiz yanıtın nedeni (içerik filtresi / bozuk yanıt / bağlantı)
 
         def _usable_key() -> None:
             """Bu işçinin anahtarı reddedildiyse çalışan bir sonrakine geç; hiçbiri kalmadıysa çeviri durur."""
@@ -2440,7 +2497,9 @@ def translate_with_gemini(
                         # Yanıt geldi ama kullanılamıyor: içerik filtresine takılan satırı başka model de
                         # çevirmez. Parti ikiye bölünür, sorunlu satır ayrışır (eskiden 21 model × 4 tur denenirdi).
                         bad_answers += 1
-                        if gemini_blocked(res_data) or bad_answers >= 2:
+                        blocked = gemini_blocked(res_data)
+                        if blocked or bad_answers >= 2:
+                            last_failure[0] = translation_check.BLOCKED if blocked else translation_check.BAD_ANSWER
                             return None
                         continue
                     except urllib.error.HTTPError as e:
@@ -2504,6 +2563,7 @@ def translate_with_gemini(
                         continue
                 if switched:
                     attempt -= 1          # anahtar değişimi deneme hakkı yemez
+            last_failure[0] = translation_check.NETWORK
             return None
 
         def _second_opinion(items: list[str], first_model: str) -> dict[str, str]:
@@ -2523,6 +2583,8 @@ def translate_with_gemini(
                 else:
                     out[src] = src
                     failed.add(src)
+                    reason_of[src] = (translation_check.CHECK if tr and tags_ok(src, tr) else translation_check.TAGS
+                                      if tr else last_failure[0] or translation_check.BAD_ANSWER)
             return out
 
         def _repair_garbled(results: dict[str, str], first_model: str) -> None:
@@ -2566,6 +2628,12 @@ def translate_with_gemini(
                     _repair_garbled(results, model_name)
                     return results
 
+                if len(items) > 1 and last_failure[0] == translation_check.NETWORK:
+                    # Bağlantı / sunucu hatası: bölmek işe yaramaz, kesintide partiyi dakikalarca bekletirdi
+                    # (40 satır → 79 istek). Satırlar sondaki küçük partili turda yeniden istenir.
+                    failed.update(str(x) for x in items)
+                    reason_of.update((str(x), translation_check.NETWORK) for x in items)
+                    return {str(x): str(x) for x in items}
                 if len(items) > 1:
                     mid = len(items) // 2
                     left = _translate_subchunk(items[:mid])
@@ -2575,12 +2643,14 @@ def translate_with_gemini(
                 else:
                     s0 = str(items[0]) if items[0] is not None else ""
                     failed.add(s0)
+                    reason_of[s0] = last_failure[0] or translation_check.BAD_ANSWER
                     return {s0: s0}
             except (GeminiQuotaExhausted, GeminiKeyRejected, TranslationCancelled):
                 raise
             except Exception as err:
                 log(f"Uyarı: Parça çevirisinde hata ({err}), kaynak metin korundu.")
                 failed.update(str(x) for x in items)
+                reason_of.update((str(x), translation_check.NETWORK) for x in items)
                 return {str(x): str(x) for x in items}
 
         return _translate_subchunk
@@ -2590,7 +2660,8 @@ def translate_with_gemini(
     total = len(missing)
     last_flush = time.monotonic()
     chunks = [missing[i : i + batch_size] for i in range(0, total, batch_size)]
-    workers = max(1, min(max_workers or (len(api_keys) or 1) * GEMINI_PER_KEY, 8, len(chunks)))
+    parallel = max(1, min(max_workers or (len(api_keys) or 1) * GEMINI_PER_KEY, 8))   # aynı anda en çok istek
+    workers = min(parallel, len(chunks))
     if progress:
         progress(0, total)
 
@@ -2609,24 +2680,25 @@ def translate_with_gemini(
                 _write_cache_file(cache, cache_path, failed)  # iptalde ilerleme kaybolmasın
                 raise
 
-    if workers == 1:
-        translate_chunk = _make_worker(0)
-        for chunk in chunks:
-            _after_chunk(chunk, translate_chunk(chunk))
-            if done < total:
-                time.sleep(0.8)
-    else:
-        # Birden fazla API anahtarı: her işçi kendi anahtarı ve kota durumuyla çalışır, partileri ortak kuyruktan alır.
+    def _run_all(parts: list[list[str]], after: Callable[[list[str], dict[str, str]], None]) -> None:
+        """Partileri çevirir: tek anahtarda sırayla; birden fazla anahtarda her işçi kendi anahtarı ve kota durumuyla
+        çalışır, partileri ortak kuyruktan alır. Kota / anahtar hatası tüm işçileri durdurur ve çağırana iletilir."""
+        count = max(1, min(parallel, len(parts)))
+        if count == 1:
+            translate_chunk = _make_worker(0)
+            for number, chunk in enumerate(parts):
+                after(chunk, translate_chunk(chunk))
+                if number + 1 < len(parts):
+                    time.sleep(0.8)
+            return
         import queue
         import threading
 
-        log(f"Paralel mod: {workers} istek aynı anda ({len(api_keys)} API anahtarı).")
         results: "queue.Queue[tuple[list[str], dict[str, str]] | None]" = queue.Queue()
         stop = threading.Event()
         errors: list[BaseException] = []
-
         todo: "queue.SimpleQueue[list[str]]" = queue.SimpleQueue()
-        for chunk in chunks:
+        for chunk in parts:
             todo.put(chunk)
 
         def _worker(index: int) -> None:
@@ -2645,12 +2717,12 @@ def translate_with_gemini(
             finally:
                 results.put(None)
 
-        threads = [threading.Thread(target=_worker, args=(i,), daemon=True) for i in range(workers)]
+        threads = [threading.Thread(target=_worker, args=(i,), daemon=True) for i in range(count)]
         for thread in threads:
             thread.start()
         finished = 0
         try:
-            while finished < workers:
+            while finished < count:
                 try:
                     item = results.get(timeout=0.25)
                 except queue.Empty:
@@ -2661,22 +2733,55 @@ def translate_with_gemini(
                 if item is None:
                     finished += 1
                 else:
-                    _after_chunk(*item)
+                    after(*item)
         except BaseException:
             stop.set()
             raise
         if errors:
-            _write_cache_file(cache, cache_path, failed)
             raise errors[0]
 
+    if workers > 1:
+        log(f"Paralel mod: {workers} istek aynı anda ({len(api_keys)} API anahtarı).")
+    try:
+        _run_all(chunks, _after_chunk)
+    except BaseException:
+        _write_cache_file(cache, cache_path, failed)   # kota / iptal: çevrilen kısım kaybolmasın
+        raise
+
+    # İlk turda düşen satırlar (geçici ağ hatası, partiyi bozan tek satır) sonda küçük partilerle bir kez daha istenir.
+    # Tek başına içerik filtresine takılan satır yine takılır: kotayı boşa harcamamak için yeniden istenmez.
+    retry = [src for src in dict.fromkeys(missing)
+             if src in failed and reason_of.get(src) != translation_check.BLOCKED][: translation_check.RETRY_LIMIT]
+    if retry:
+        log(f"{len(retry)} satır ilk denemede çevrilemedi; küçük partilerle bir kez daha deneniyor…")
+        _notice(f"Çevrilemeyen {len(retry)} satır bir kez daha deneniyor…")   # ilerleme %100'de: donmuş görünmesin
+        failed.difference_update(retry)
+        handled: set[str] = set()
+
+        def _after_retry(chunk: list[str], sub_results: dict[str, str]) -> None:
+            cache.update(sub_results)
+            handled.update(chunk)
+
+        try:
+            _run_all([retry[i : i + translation_check.RETRY_BATCH]
+                      for i in range(0, len(retry), translation_check.RETRY_BATCH)], _after_retry)
+        except (GeminiQuotaExhausted, GeminiKeyRejected) as err:   # çevrilen kısım önbellekte; kalanlar sonraki çalıştırmada
+            log(f"Yeniden deneme durdu ({err}).")
+        finally:
+            failed.update(src for src in retry if src not in handled)
+            _write_cache_file(cache, cache_path, failed)
+        log(f"Yeniden deneme: {sum(1 for src in retry if src not in failed)}/{len(retry)} satır kurtarıldı.")
+
+    translation_check.keep_reasons(failed, reason_of)
     if rechecked[0]:
         log(f"Denetim: başka dile ya da alfabeye kayan {rechecked[0]} satır başka bir modelle yeniden çevrildi.")
     if repaired[0]:
         log(f"Denetim: bozulmuş sözcük içeren {repaired[0]} satır yeniden istendi, {repaired[1]} tanesi düzeldi.")
     if failed:
         log(
-            f"Uyarı: {len(failed)} satır Gemini'den geçerli yanıt alınamadığı için "
-            "kaynak metinle bırakıldı; önbelleğe yazılmadı, bir sonraki çalıştırmada yeniden denenecek."
+            f"Uyarı: {len(failed)} satır Gemini'den geçerli yanıt alınamadığı için kaynak metinle bırakıldı "
+            f"({translation_check.failure_summary(reason_of, failed)}); önbelleğe yazılmadı, "
+            "bir sonraki çalıştırmada yeniden denenecek."
         )
     return done
 
@@ -2922,7 +3027,15 @@ def translate_templates(
 ):
     """character_names: {Ren'Py karakter değişkeni: görünen ad} (define e = Character("Elena")). Verilirse bulut
     modellerine her satırı kimin söylediği bildirilir (cinsiyet, hitap, üslup için)."""
-    entries, unparsed = collect_empty_entries(tl_dir)
+    cache = {}
+    if cache_path.exists():
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            cache = {}
+    cache = cache if isinstance(cache, dict) else {}
+    entries, unparsed = collect_empty_entries(tl_dir, cache)
+    failed: set[str] = failed_out if failed_out is not None else set()
     if unparsed:
         raise RuntimeError(f"{len(unparsed)} boş hedef ayrıştırılamadı.")
     if not entries:
@@ -2930,12 +3043,14 @@ def translate_templates(
         return 0
 
     glossary = load_glossary(glossary_path)
-    cache = {}
-    if cache_path.exists():
-        try:
-            cache = json.loads(cache_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            cache = {}
+    # Önbellekte kaynak dilde kalmış (ya da başka alfabeye kaymış) eski çeviri yeniden çevrilir
+    wanted = {source for _, _, source in entries}
+    stale = [src for src in wanted if isinstance(cache.get(src), str)
+             and translation_check.problem(src, cache[src], target_lang)]
+    for src in stale:
+        del cache[src]
+    if stale:
+        log(f"Önbellekteki {len(stale)} bozuk ya da çevrilmemiş satır yeniden çevrilecek")
     cache.update(glossary)
     if target_lang == "tr":     # sahne yönergeleri tablosu Türkçedir
         cache.update(STAGE_DIRECTIONS)
@@ -2978,7 +3093,7 @@ def translate_templates(
                 api_key=api_key,
                 log=log,
                 progress=progress,
-                failed_out=failed_out,
+                failed_out=failed,
                 extra_instruction=extra_instruction,
                 target_lang=target_lang,
                 source_lang=source_lang,
@@ -2989,7 +3104,7 @@ def translate_templates(
 
             translate_with_cloud(
                 selected_model, missing, cache, cache_path, log=log, progress=progress,
-                game_engine="Ren'Py Visual Novel", failed_out=failed_out, extra_instruction=extra_instruction,
+                game_engine="Ren'Py Visual Novel", failed_out=failed, extra_instruction=extra_instruction,
                 target_lang=target_lang, source_lang=source_lang, **speaker_kw,
             )
         elif selected_model in ("ollama", "local"):
@@ -2997,7 +3112,10 @@ def translate_templates(
 
             engine = make_llm_engine(selected_model, ollama_model, ollama_host, TranslationCache(cache_path, cache),
                                      PROTECTED, log, target_lang, source_lang)
-            cache.update(engine.translate_batch(missing, progress=progress))
+            results = engine.translate_batch(missing, progress=progress)
+            cache.update(results)
+            # Yerel model hata verdiğinde satırı kaynağıyla döndürür: cümleler "bekliyor" işaretiyle yazılır
+            failed.update(src for src, tr in results.items() if tr == src and src.count(" ") >= 2)
         else:
             translate_with_transformers(
                 missing=missing,
@@ -3027,9 +3145,11 @@ def translate_templates(
             target = last_literal_match(body)
             if not target:
                 continue
-            # Deneme çevirisinde sıra gelmeyen satır: oyunda boş görünmesin diye kaynağı yazılır, sonraki çeviri bulsun
-            # diye işaretlenir (collect_empty_entries bekleyen sayar)
-            value, mark = (cache[source], "") if source in cache else (source, PENDING_MARK)
+            # Deneme çevirisinde sıra gelmeyen ya da çevrilemeyen satır: oyunda boş görünmesin diye kaynağı yazılır,
+            # sonraki çeviri bulsun diye işaretlenir (collect_empty_entries bekleyen sayar). İşaretsiz yazılan satır
+            # dolu göründüğü için bir daha hiç denenmiyordu.
+            done = source in cache and source not in failed
+            value, mark = (cache[source], "") if done else (source, PENDING_MARK)
             lines[index] = (
                 body[: target.start()]
                 + encode_literal(value)

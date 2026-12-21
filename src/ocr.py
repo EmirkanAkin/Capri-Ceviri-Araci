@@ -371,6 +371,27 @@ def find_subtitle_area(lines: List[OcrLine], width: int, height: int) -> Optiona
     return x0, y0, x1 - x0, y1 - y0
 
 
+DEFAULT_AREA = (0.1, 0.72, 0.8, 0.22)      # altyazı bulunamazsa önerilen yer: pencerenin alt orta kısmı
+MIN_AREA = 0.02                            # alan pencerenin en az bu kadarı kadar geniş ve yüksek
+
+
+def clean_area(area: object) -> Optional[Tuple[float, float, float, float]]:
+    """Pencereye oranla verilen alanı (x, y, genişlik, yükseklik) pencerenin içine sığdırır; sayı değilse None."""
+    try:
+        x, y, w, h = (float(v) for v in area)                 # type: ignore[union-attr]
+    except (TypeError, ValueError):
+        return None
+    if not all(v == v and abs(v) < 10 for v in (x, y, w, h)) or w <= 0 or h <= 0:
+        return None
+    w, h = min(1.0, max(MIN_AREA, w)), min(1.0, max(MIN_AREA, h))
+    return min(max(0.0, x), 1 - w), min(max(0.0, y), 1 - h), w, h
+
+
+def area_pixels(area: Tuple[float, float, float, float], width: int, height: int) -> Tuple[int, int, int, int]:
+    x, y, w, h = area
+    return round(x * width), round(y * height), max(8, round(w * width)), max(8, round(h * height))
+
+
 OCR = OcrEngineWrapper()
 
 

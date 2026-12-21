@@ -767,7 +767,7 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
     """Bileşen metinlerini UnityTextItem olarak çıkarır (format_type='typed', key_id = JSON ağaç yolu).
     handled: başka okuyucuların (I2, Utage) işlediği (dosya, nesne) çiftleri; genel taramada atlanır."""
     import text_discovery as td
-    from engine_unity import UnityTextItem
+    from engine_unity import UnityTextItem, build_scenes
 
     import unity_naninovel
 
@@ -821,6 +821,8 @@ def scan(info: Any, log: LogFn = print, source: str = "en", handled: Optional[Se
                                                    number, column, value, FORMAT))
                     counts["csv"] += len(rows)
                     continue
+                if kind == "BuildSettings":          # tek paketli oyun: "Dosya seç" listesindeki sahne adları
+                    info.scenes = build_scenes(obj)
                 if kind != "MonoBehaviour":
                     continue
                 cls = script_class(obj)
@@ -1113,6 +1115,5 @@ def _verify(data: bytes, info: Any, expected: Dict[Tuple[str, int], List[Tuple[A
 
 
 def _write_file(path: Path, data: bytes) -> None:
-    temporary = path.with_suffix(path.suffix + ".capri-tmp")
-    temporary.write_bytes(data)
-    temporary.replace(path)
+    from fileio import atomic_write
+    atomic_write(path, data, in_place_fallback=True)

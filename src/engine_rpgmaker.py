@@ -209,21 +209,6 @@ def detect_rpgmaker_game(selected: Union[str, Path]) -> RPGMakerGameInfo:
 
 # Şifreli arşivler (Game.rgssad / .rgss2a / .rgss3a): rgss_archive modülü
 
-# Ruby Marshal parsing
-class RubyObject:
-    def __init__(self, class_name: str, instance_vars: dict):
-        self.class_name = class_name
-        self.instance_vars = instance_vars
-        
-    def __repr__(self):
-        return f"RubyObject({self.class_name}, {self.instance_vars})"
-
-class RubySymbol:
-    def __init__(self, name: str):
-        self.name = name
-    def __repr__(self):
-        return f":{self.name}"
-
 @dataclass
 class ExtractedText:
     file_path: Path
@@ -370,12 +355,6 @@ def _mv_split(command: str, blocked: frozenset = frozenset()) -> Optional[MvComm
     prefix = head + sep + "".join(t + " " for t in tokens[:start]) + lead
     suffix = trail + "".join(" " + t for t in tokens[end:])
     return MvCommand(prefix, raw.strip(), suffix, start, " " not in raw.strip())
-
-
-def mv_command_text(command: str, blocked: frozenset = frozenset()) -> Optional[Tuple[str, str, str]]:
-    """(önek, metin, sonek) ya da None. Metin okunur biçimdedir ("・" ve U+00A0 birleştiricileri boşluk olur)."""
-    parts = _mv_split(command, blocked)
-    return (parts.prefix, parts.text, parts.suffix) if parts else None
 
 
 def mv_command_with(command: str, translation: str, blocked: frozenset = frozenset()) -> Optional[str]:
@@ -549,7 +528,7 @@ def write_plugin_translations(data_dir: Path, translations: Dict[str, str], log:
             changed += count
     if changed:
         bom = "﻿" if raw.startswith(b"\xef\xbb\xbf") else ""
-        path.write_text(bom + "\n".join(lines), encoding="utf-8", newline="")
+        atomic_write(path, (bom + "\n".join(lines)).encode("utf-8"), in_place_fallback=True)
         log(f"plugins.js: {changed} arayüz metni yazıldı")
     return changed
 
@@ -852,7 +831,8 @@ def write_translations_mv_mz(
             log(f"{json_file.name}: metin olmayan {reverted} alan özgün hâline döndürüldü")
         if changed or reverted:
             try:
-                json_file.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                atomic_write(json_file, json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                             in_place_fallback=True)
             except OSError as e:
                 log(f"Dosya yazılırken hata {json_file.name}: {e}")
                 continue

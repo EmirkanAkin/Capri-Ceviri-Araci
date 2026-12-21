@@ -190,9 +190,20 @@
                 </label>
                 <label class="opt">
                   <span class="opt-text"><span class="toggle-title">Karma motor</span>
-                    <span class="field-hint">Bulut motoru seçiliyken menü ve düğme gibi kısa satırlar indirilmiş OPUS-MT / NLLB ile çevrilir; daha hızlı ve ucuz.</span></span>
+                    <span class="field-hint">Bulut motoru seçiliyken menü ve düğme gibi kısa satırlar yerel bir motorla çevrilir; daha hızlı ve ucuz.</span></span>
                   <span class="switch"><input type="checkbox" id="hybridToggle"><i></i></span>
                 </label>
+                <div class="opt" id="hybridEngineRow" hidden>
+                  <span class="opt-text"><span class="toggle-title">Kısa satır motoru</span>
+                    <span class="field-hint">Seçilen motor hazır değilse kısa satırlar da bulutla çevrilir.</span></span>
+                  <select class="input opt-select" id="hybridEngine" aria-label="Kısa satır motoru">
+                    <option value="auto">Kendiliğinden (OPUS-MT, yoksa NLLB)</option>
+                    <option value="opus">OPUS-MT</option>
+                    <option value="nllb">NLLB-200</option>
+                    <option value="local">Yerel model (dahili)</option>
+                    <option value="ollama">Ollama</option>
+                  </select>
+                </div>
               </div>
               <div class="opt-group">
                 <div class="opt-head">Bitince</div>

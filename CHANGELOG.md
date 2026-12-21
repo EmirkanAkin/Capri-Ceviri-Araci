@@ -1,7 +1,31 @@
 # Capri — Değişim Günlüğü
 
-## [Yayımlanmadı]
+## [1.1.2] - 2026-12-21
+### Yedekler
+- **Oyun güncellendikten sonra yeniden çeviri çalışıyor.** Dosyaları yerinde değişen motorlarda mağaza güncellemesinin
+  ardından "Çeviriyi yeniden uygula" her seferinde "Orijinal yedek yok" diye duruyordu; güncelleme henüz fark
+  edilmediyse eski sürümün dosyaları yenisinin üzerine yazılıyordu. Artık yeni sürüm kaynak oluyor ve yedekleniyor;
+  güncellemenin dokunmadığı dosyalar önce orijinaline dönüyor. Editördeki "Uygula" ve "Orijinale dön" de
+  güncellenmiş oyuna eski dosyaları geri getirmiyor.
+- **Elektrik kesintisine dayanıklı.** Yedek diske işlenmeden oyun dosyaları değiştirilmiyor; yarım kalan yedek
+  listede görünmüyor. Çeviri oyuna yazılırken bilgisayar kapanırsa "Kaldığı yerden devam et" yarım dosyaları tanıyıp
+  önce orijinalleri geri yüklüyor (eskiden yarım dosyalar "orijinal" diye yedekleniyordu). RPG Maker ve Unity
+  dosyaları tek adımda yerine konuyor, yarım dosya kalmıyor.
+- **"Orijinale dön" denemeden sonra da gerçekten orijinale dönüyor.** Unity'de deneme çevirisinin ardından devam edilince
+  yarı çevrilmiş dosyalar "orijinal" diye yeniden yedeklenebiliyor, geri yükleme bazı satırları Türkçe bırakıyordu.
+- **Oyun açıkken "Orijinale dön" yarıda kalmıyor.** Dosyalardan biri kullanımdaysa hiçbirine dokunulmuyor ve oyunun
+  kapatılması isteniyor. Oyun açıkken çeviri başlatılırsa da baştan uyarılıyor (dosyaları yerinde değişen motorlarda).
+- **Disk yeri önce denetleniyor.** Yedek sığmayacaksa kopyalama hiç başlamıyor.
+- **İlk yedek hep en eski kalıyor.** Sonradan dosya eklenen yedek listede yeni görünmüyor; aynı saniyede alınan iki yedek
+  birbirinin üzerine yazılmıyor. Unity'de baştan çevirirken ilk kez değişecek dosyalar da orijinal yedeğe ekleniyor.
+
 ### Çeviri kalitesi
+- **Denemeden sonra devam ederken satırlar iki kez çevrilmiyor.** Dosyaları yerinde değişen motorlarda (TyranoScript,
+  KiriKiri, WOLF, RPG Maker, Godot, Unity) "İlk 300 satırı dene"den sonra "Kaldığı yerden devam et" denince oyuna
+  yazılmış deneme çevirileri yeniden kaynak sayılıyor ve bir kez daha çevriliyordu ("TR(TR(…))", önbelleğe Türkçe
+  kaynaklar). Artık devam etmeden önce orijinal dosyalar sessizce geri yükleniyor. Oyun bu arada güncellendiyse eski
+  yedek yeni dosyaların üzerine yazılmıyor; yeni dosyalar yedeklenip çevriliyor. Yedek alma kapalıysa oyunda duran
+  çeviriler tanınıp yeniden gönderilmiyor.
 - **Dil seçim listeleri her motorda doğru adlandırılıyor.** Oyunda tek başına duran en az iki farklı dilin adı varsa
   ("English", "日本語" ya da Naninovel'deki gibi "English", "Japanese") bu bir dil listesidir ve adlar modele
   gönderilmez. Çeviri kaynak dilin yerine yazıldığından o dilin seçeneği artık çeviriyi açar ve adı hedef dilin kendi
@@ -32,11 +56,39 @@
   çeviriler de yenileniyor. Gemini ve bulut sağlayıcılarda çalışıyor.
 - **Etiketi bozulan satır da yeniden isteniyor.** Toplu yanıtta boş dönen ya da etiketi / yer tutucusu bozulan satır
   doğrudan çevrilmedi sayılmıyor, başka modelle bir kez daha çevriliyor (Gemini ve bulut sağlayıcılar).
+- **Çevrilemeyen satırlar sonda bir kez daha deneniyor.** Bir partide geçici bağlantı / sunucu hatası ya da partiyi
+  bozan tek bir satır yüzünden düşen satırlar, çeviri bitince 8'lik küçük partilerle yeniden isteniyor (Gemini ve bulut
+  sağlayıcılar; birden fazla API anahtarında paralel). İçerik filtresine tek başına takılan satır yeniden istenmiyor
+  (kota boşa gitmesin). Bağlantı kesintisinde parti artık yarıya, çeyreğe bölünüp tekrar tekrar denenmiyor (40
+  satırlık bir parti 79 isteğe çıkıp dakikalarca bekletiyordu); satırlar sondaki turda isteniyor. Yine de
+  çevrilemeyen satırların nedeni günlükte sayılarıyla yazıyor: içerik filtresi, geçersiz yanıt, etiket bozuk, dil /
+  alfabe denetimi, bağlantı / sunucu hatası. Satırların çoğu içerik filtresine takıldıysa sonuç bildirimi yeniden
+  denemeyi değil, editörde elle çevirmeyi ya da başka bir sağlayıcıyı öneriyor. Bildirim kaynak dil İngilizce değilse
+  de "İngilizce kaldı" diyordu; artık "kaynak dilde kaldı" diyor.
+- **Bulut sağlayıcılarında paralel çeviri.** OpenAI, Claude, DeepL, DeepSeek, Mistral, Google / Microsoft Translator
+  ve diğer bulut sağlayıcılarında partiler artık aynı anda 3 istekle gidiyor (önce tek tek gidiyordu; büyük bir oyun
+  saatler sürebiliyordu). Ücretsiz kotası dar olan Groq ve Cerebras'ta 2, kendi sunucunda (LM Studio, vLLM) 1 istek.
+  Denetim, yeniden sorma ve kayıt sırayla yapılıyor; Durdur'a basınca sıradaki partiler gönderilmiyor.
+  Süre tahmini de bu paralelliği hesaba katıyor.
 - **RPG Maker'da kaynak dil algılanıyor** (ayar "Otomatik" ise); önceden İngilizce varsayılıyordu.
 - **Önbellekteki bozuk çeviriler yenileniyor:** denetimden geçmeyen eski çeviriler yeniden çevriliyor. Sözlük ve nida
   sonuçları da önbelleğe yazılıyor (süre tahmini çeviriden sonra "kalan 1" göstermiyor).
 - **Yerel modeller:** satır satır çeviren modellerde (MiLMMT, HY-MT) satırlara bölünmüş cümle birlikte çevrilip aynı
   satır düzenine bölünüyor; etiket, köşeli başlık ve noktalı satırlar ayrı kalıyor.
+
+### Ren'Py
+- **Dosya seçerek çeviri.** "Dosya seç" oyunun betik dosyalarını (açık ve RPA içindeki) boyutlarıyla listeliyor;
+  yalnızca seçilenlerin satırları çevriliyor (ör. önce ilk bölüm). Seçilmeyen dosyaların satırları "bekliyor"
+  işaretiyle kalıyor ve proje "Kaldığı yerden devam et" durumuna geçiyor; devam edince yalnızca kalanlar gönderiliyor.
+  Seçilen bir dosyada da geçen satırlar ve oyunun ortak menü metinleri her zaman çevriliyor.
+  Ücretli sağlayıcıda maliyet sorusu, gösterilen tutarın oyunun tamamı için olduğunu söylüyor.
+- **İngilizce kalan satırlar artık bir sonraki çeviride yeniden deneniyor.** Çevrilemeyen satır oyunun çeviri
+  dosyasına kaynağıyla ama işaretsiz yazılıyordu; dosyada dolu göründüğü için sonraki çevirilerde hiç denenmiyor ve
+  kalıcı olarak İngilizce kalıyordu (günlük "yeniden denenecek" dese de). Artık "bekliyor" işaretiyle yazılıyor ve bir
+  sonraki çeviride gönderiliyor. Eski sürümlerin bu şekilde bıraktığı satırlar da (kaynağıyla birebir aynı, en az üç
+  sözcüklü ve çeviri belleğinde olmayan) bulunup çevriliyor. Model bir satırı bilerek aynen bıraktıysa satır bellekte
+  olduğu için yeniden sorulmuyor. Önbellekte kaynak dilde kalmış eski çeviriler de yenileniyor. Editörde düzeltilen
+  satırın işareti kalkıyor.
 
 ### Unity
 - **Oyun kodunun ürettiği gün / ay adları çevriliyor.** "Monday", "Sat", "January" gibi adlar hiçbir oyun dosyasında
@@ -51,9 +103,19 @@
   çevirisi olmayan bir metin ekranda olduğu gibi kalıyor ama çeviri dosyasına kaydediliyor (internete bağlanmaz).
   Oyun dosyalarından çıkarılamayan ya da oyun kodunun ürettiği metinler ("Summary", "Ultra", "Version: 1.0") böylece
   birikiyor ve Capri bir sonraki çeviride bunları da çeviriyor. Geliştirici menüsündeki senaryo yolları, ekran
-  çözünürlükleri, "Lorem ipsum" yer tutucuları ve hedef dilde olan metinler alınmıyor.
+  çözünürlükleri, "Lorem ipsum" yer tutucuları ve hedef dilde olan metinler alınmıyor. Analiz ekranı böyle birikmiş
+  metin varsa sayısını gösteriyor (oyunu her açışında yeniden sayıyor; aynen bırakılmış çeviriler sayılmıyor) ve
+  yanında bir Çevir düğmesi çıkıyor.
+- **Sayısı değişen metinler tek kalıpla çevriliyor.** Oyun sayıyı değiştirdikçe ("Gold: 1234", "Gold: 1250", "Day 3")
+  XUnity her değeri ayrı kaydediyordu; her biri ayrı çevriliyor, oyunda bir sonraki değer yine İngilizce görünüyordu.
+  Artık sayı yerine yer tutucu konan kalıp ("Gold: {0}" → "Altın: {0}") bir kez çevriliyor ve XUnity'ye yalnızca sayı
+  tutan bir düzenli ifade olarak yazılıyor; her sayıda çalışıyor. Harfe bitişik rakamlar ("2nd", "MP3") ve yalnızca
+  sayıdan oluşan metinler kalıba alınmıyor.
 
 ### RPG Maker
+- **Harita seçerek çeviri.** "Dosya seç" veri dosyalarını harita adları ve satır sayılarıyla listeliyor; yalnızca
+  seçilen haritaların (ya da veritabanı dosyalarının) satırları çevriliyor, kalanı oyunda özgün kalıyor ve
+  "Kaldığı yerden devam et" ile çevriliyor.
 - **Satırlar oyunun kendi yazı tipiyle ölçülüyor (MV/MZ).** Pencere genişliği eskiden her harfi yazı boyunun
   yarısı sayarak kestiriliyordu; orantılı yazı tipli oyunlarda kaynak satırlar pencereyi aşıyormuş gibi görünüyor,
   Capri de oyunun kendisi kaydırdığını sanıp uzayan çeviriyi bölmüyordu (çeviri pencereden taşıyordu). Artık oyunun
@@ -91,16 +153,48 @@
   "İncelenmelileri düzelt" ile kısaltılabiliyor. Kısaltma önerileri satır sonu farkı yüzünden reddedilmiyor.
 
 ### Arayüz
+- **Dosya seçerek çeviri bütün dosya tabanlı motorlarda.** Ren'Py ve RPG Maker'ın yanında WOLF RPG, Godot, TyranoScript
+  ve KiriKiri'de de "Dosya seç" ile yalnızca seçilen senaryo / veri dosyaları çevriliyor; kalanı "Kaldığı yerden
+  devam et" ile.
+- **Unity'de de dosya seçerek çeviri.** Liste sahneleri adlarıyla (ör. level3 — Bölüm 1), metin varlıklarını ve
+  StreamingAssets dosyalarını tek tek satır sayılarıyla gösteriyor. Oyunun bütün verisi tek pakette (data.unity3d)
+  olsa da sahneler ayrı ayrı seçiliyor. Büyük oyunda dosyalar okunurken düğme bunu gösteriyor.
+- **Kısa satır motoru seçilebiliyor.** Karma motor açıkken Gelişmiş ayarlar'da kısa satırları çevirecek yerel motor
+  seçiliyor: kendiliğinden (OPUS-MT, yoksa NLLB), OPUS-MT, NLLB, dahili yerel model (kuruluysa hızlı tek satır modeli
+  MiLMMT / Hy-MT2) ya da Ollama. Seçilen motor hazır değilse kısa satırlar da bulutla çevriliyor ve günlüğe yazılıyor.
+- **Editörde geri al geçmişi.** Kaydedilen değişiklikler (elle düzenleme, bul ve değiştir, "Hepsini bununla eşle", TMX /
+  tablo / yama içe aktarma, "İncelenmelileri düzelt") son 20 adıma kadar "Geri al" ile tek tek geri alınabiliyor. O adımdan
+  sonra yeniden değişen satırlara (ör. yeni çeviri) dokunulmuyor; düzeltmeyle inceleme listesinden düşen satırlar geri
+  geliyor.
+- **Tutarsız sekmesinde sözlük terimleri.** Sözlükteki bir ad ya da terim kaynakta geçip çeviride yoksa o satırlar
+  terim başına gruplanıp "Tutarsız" sekmesinin başında listeleniyor ("Sözlük: Elena → Elena · 2 satırda çeviride yok").
+  "Sözlükle düzelt" yalnızca o gruptaki satırları sohbet modeline düzelttiriyor. Sözlük değişince liste yenileniyor.
+- **Oyun açıkken çevrildiyse uyarı.** Oyunlar çeviriyi açılırken yüklediği için açık oyunda yeni çeviri görünmez;
+  çeviri bittiğinde oyun hâlâ çalışıyorsa Capri oyunu kapatıp yeniden açmanı söylüyor.
 - **Sürükle-bırakla oyun ekleme anında.** Bırakılan dosyanın yolu pywebview'in DOM olay dinleyicisiyle alınıyordu; bu
   dinleyici sürükleme boyunca her olayı sayfanın bütün öğe ağacıyla birlikte JSON'a çevirip gönderdiği için oyun ancak
   45-50 saniye sonra açılıyordu. Artık yalnızca bırakılan dosyalar WebView2'nin dosya kanalıyla gönderiliyor.
 - **Tanıtım turu:** hedef öğe sonradan büyüdüğünde ya da sayfa geçişi bittiğinde vurgu çerçevesi öğeyi izliyor.
+
+### Ekran çevirisi
+- **Altyazı alanı izlemeden önce görülüp düzeltiliyor.** "Altyazıyı bul" artık oyun penceresinin görüntüsünü açıyor;
+  bulunan alan sürüklenerek, köşelerinden çekilerek ya da ok tuşlarıyla ayarlanıyor ve orada okunan yazı hemen
+  görünüyor. Altyazı bulunamazsa hata vermek yerine kutu elle yerleştiriliyor. Alan o pencere için hatırlanıyor: oyun
+  yeniden açıldığında ya da çözünürlüğü değiştiğinde aynı yer öneriliyor.
+- **Seçilen oyun penceresi hatırlanıyor.** Pencerenin başlığı ayarlara yazılıyor; oyun kapanıp yeniden açılınca
+  (Capri yeniden başlatılsa da) aynı başlıklı pencere kendiliğinden seçiliyor. Başlıkta yalnızca sayılar (FPS, sürüm)
+  değiştiyse de bulunuyor; birden çok aday varsa hiçbiri seçilmiyor.
 
 ### İç yapı
 - **Tek yazı tipi okuyucu.** Yazı tipi harf denetimi ve satır ölçüsü aynı okuyucuyu (`font_tables`) kullanıyor. Harf
   denetimi daha önce WOFF dosyalarını çözemiyor ve bütün harfleri eksik sayıyordu (RPG Maker MZ'nin varsayılan yazı
   tipi WOFF); artık doğru okunuyor.
 - Dil adı tanıma ve dile göre büyük / küçük harf dönüşümü `languages.py`'de toplandı.
+- Bozulmuş sözcük denetimi 7 kat hızlandı: her satırda oyunun bütün sözlüğü taranmıyor, sık geçen sözcükler ünsüz
+  iskeletine göre dizinleniyor (sonuçlar aynı; büyük bir oyunda çeviri başına ~15 sn kazanç).
+- Gemini'nin tek anahtarlı ve paralel çeviri döngüsü tek bir yerde (ilk tur ve yeniden deneme turu ortak kullanıyor);
+  hiçbir yerden çağrılmayan eski yardımcılar (Ollama servis denetimi, Ruby nesne sınıfları, MV komut ayrıştırıcısının
+  eski biçimi) kaldırıldı.
 
 ### Metin bulma
 - **Unity Addressables paketleri.** Sahneleri ve senaryoları `StreamingAssets/aa` paketlerinde tutan oyunlarda bu

@@ -24,6 +24,7 @@ import requests
 from paths import APP_DIR
 import cloud_providers
 import translation_check
+from fileio import atomic_write_text
 CONFIG_FILE = APP_DIR / "portable_cache" / "providers.json"
 LEGACY_CONFIG_FILE = APP_DIR / "config_providers.json"
 GEMINI_LEGACY_FILE = APP_DIR / "gemini_api_key.txt"
@@ -350,7 +351,7 @@ def save_provider_config(cfg: ProviderConfig) -> None:
         data.update({"gemini_keys": [], "openai_key": "", "anthropic_key": "", "deepl_key": "",
                      "secrets": "windows-credential-manager"})
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(CONFIG_FILE, json.dumps(data, indent=2, ensure_ascii=False))
 
     if secure:
         if GEMINI_LEGACY_FILE.exists():
@@ -1068,6 +1069,14 @@ OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 DEEPL_URLS = {"free": "https://api-free.deepl.com/v2/translate", "pro": "https://api.deepl.com/v2/translate"}
 CLOUD_FLUSH_INTERVAL = 5.0
+# Bulut sağlayıcısına aynı anda giden en çok istek. Kendi sunucun (LM Studio, vLLM) çoğunlukla tek isteği işler;
+# ücretsiz kotası dakikada birkaç istek olanlarda fazlası yalnızca hız sınırına takılır.
+CLOUD_PARALLEL = 3
+_CLOUD_PARALLEL_OF = {"custom": 1, "groq": 2, "cerebras": 2}
+
+
+def cloud_parallel(provider: str) -> int:
+    return _CLOUD_PARALLEL_OF.get(provider, CLOUD_PARALLEL)
 
 # Oyun etiketleri / değişkenleri: çeviride birebir korunmaları gerekir
 CLOUD_PROTECTED = re.compile(
@@ -1208,37 +1217,51 @@ def translate_with_cloud(
     log(f"{label} ile {total} benzersiz satır çevriliyor… [Hedef: {target_lang}]")
 
     def flush() -> None:
-        from fileio import atomic_write_text
         data = {k: v for k, v in cache.items() if k not in failed}
         atomic_write_text(cache_path, json.dumps(data, ensure_ascii=False))
 
-    def translate_items(items: List[str]) -> List[Optional[str]]:
+    reason_of: Dict[str, str] = {}          # çevrilemeyen satır → neden (translation_check.failure_summary)
+
+    def translate_items(items: List[str], why: List[str]) -> List[Optional[str]]:
+        """Satırların çevirisi (geçersiz olan None). why[0]: son başarısızlığın nedeni (çağrı başına ayrı liste:
+        partiler paralel çevrilir)."""
         for attempt in range(3):
             try:
                 if provider == "deepl":
-                    return list(_deepl_batch(items, target_lang, source_lang, cfg, protected))
-                if provider in cloud_providers.MT_PROVIDERS:
-                    return list(cloud_providers.mt_batch(cfg, provider, items, target_lang, source_lang,
-                                                         protected or CLOUD_PROTECTED))
-                if provider in cloud_providers.CHAT_PROVIDERS:
+                    result = _deepl_batch(items, target_lang, source_lang, cfg, protected)
+                elif provider in cloud_providers.MT_PROVIDERS:
+                    result = cloud_providers.mt_batch(cfg, provider, items, target_lang, source_lang,
+                                                      protected or CLOUD_PROTECTED)
+                elif provider in cloud_providers.CHAT_PROVIDERS:
                     result = cloud_providers.llm_batch(cfg, provider, items,
                                                        system + speaker_note(items, speakers, target_lang))
                 else:
                     result = _llm_batch(provider, items, system + speaker_note(items, speakers, target_lang), cfg)
                 if result is not None:
+                    why[0] = ""          # önceki denemenin hız sınırı bu yanıtın nedeni sayılmasın
                     return list(result)
+                why[0] = translation_check.BAD_ANSWER
                 break  # satır sayısı uyuşmadı: bölerek dene
             except RuntimeError as err:
                 if "HTTP 429" in str(err) or "HTTP 5" in str(err):
+                    why[0] = translation_check.NETWORK
                     time.sleep(2 + attempt * 3)
                     continue
                 raise
             except requests.RequestException:
+                why[0] = translation_check.NETWORK
                 time.sleep(2 + attempt * 3)
+        if why[0] == translation_check.NETWORK:
+            return [None] * len(items)   # bağlantı hatasında bölmek işe yaramaz; sondaki küçük partili tur yeniden ister
         if len(items) > 1:
             mid = len(items) // 2
-            return translate_items(items[:mid]) + translate_items(items[mid:])
+            return translate_items(items[:mid], why) + translate_items(items[mid:], why)
         return [None]
+
+    def first_answer(chunk: List[str]) -> Tuple[List[Optional[str]], str]:
+        """Partinin ilk çevirisi ve başarısızlık nedeni: işçi iş parçacığında çalışır, ortak duruma dokunmaz."""
+        why = [""]
+        return translate_items(chunk, why), why[0]
 
     def kept(src: str, tr: str) -> bool:
         """Yer tutucular / motor etiketleri aynen korunmuş mu."""
@@ -1246,43 +1269,56 @@ def translate_with_cloud(
             return placeholders_valid(src, tr)
         return collections.Counter(protected.findall(src)) == collections.Counter(protected.findall(tr))
 
-    for i in range(0, total, batch_size):
-        chunk = missing[i:i + batch_size]
-        try:
-            results = translate_items(chunk)
-            # Boş, yer tutucusu bozuk ya da başka dile / alfabeye kaymış satırlar bir kez daha istenir (modelin ikinci
-            # yanıtı çoğunlukla düzgündür)
-            suspect = [k for k, (src, tr) in enumerate(zip(chunk, results))
-                       if not (tr and kept(src, tr)) or translation_check.problem(src, tr, target_lang)]
-            if suspect:
-                rechecked += len(suspect)
-                again = translate_items([chunk[k] for k in suspect])
-                for k, tr in zip(suspect, again):
-                    ok = tr and kept(chunk[k], tr) and translation_check.acceptable_retry(chunk[k], tr, target_lang)
-                    results[k] = tr if ok else None
-            # Bozulmuş sözcüklü satırlar ("yutiyor", "kötü mi") bir kez daha istenir; daha az bozuk olan alınır
-            odd = [k for k, (src, tr) in enumerate(zip(chunk, results))
-                   if tr and translation_check.garbled(src, tr, vocabulary, target_lang)]
-            if odd:
-                repaired[0] += len(odd)
-                again = translate_items([chunk[k] for k in odd])
-                for k, tr in zip(odd, again):
-                    best = translation_check.better_retry(chunk[k], results[k], tr or "", vocabulary, target_lang)
-                    repaired[1] += best != results[k]
-                    results[k] = best
-            for tr in results:
-                if tr:
-                    vocabulary.add(tr)
-        except RuntimeError as err:
-            log(f"Uyarı: {err}")
-            results = [None] * len(chunk)
-        for src, tr in zip(chunk, results):
+    def run(chunk: List[str], answer: Optional[Tuple[List[Optional[str]], str]] = None) -> None:
+        """Bir partiyi denetler, gerekirse yeniden ister ve sonucu önbelleğe (geçersizse failed'a, nedeniyle) yazar.
+        Ana iş parçacığında çalışır (sözcük dağarcığı ve önbellek ortak). RuntimeError (ör. anahtar reddi) çağırana
+        bırakılır."""
+        nonlocal rechecked
+        results, first_failure = answer if answer is not None else first_answer(chunk)
+        why = {k: first_failure or translation_check.BAD_ANSWER for k, tr in enumerate(results) if not tr}
+        last = [""]
+        # Boş, yer tutucusu bozuk ya da başka dile / alfabeye kaymış satırlar bir kez daha istenir (modelin ikinci
+        # yanıtı çoğunlukla düzgündür)
+        # (bağlantı hatasında hemen yeniden sorulmaz: sondaki küçük partili tur ister)
+        suspect = [k for k, (src, tr) in enumerate(zip(chunk, results)) if why.get(k) != translation_check.NETWORK
+                   and (not (tr and kept(src, tr)) or translation_check.problem(src, tr, target_lang))]
+        if suspect:
+            rechecked += len(suspect)
+            again = translate_items([chunk[k] for k in suspect], last)
+            for k, tr in zip(suspect, again):
+                ok = tr and kept(chunk[k], tr) and translation_check.acceptable_retry(chunk[k], tr, target_lang)
+                if not ok:
+                    why[k] = (translation_check.CHECK if tr and kept(chunk[k], tr) else translation_check.TAGS if tr
+                              else why.get(k) or last[0] or translation_check.BAD_ANSWER)
+                results[k] = tr if ok else None
+        # Bozulmuş sözcüklü satırlar ("yutiyor", "kötü mi") bir kez daha istenir; daha az bozuk olan alınır
+        odd = [k for k, (src, tr) in enumerate(zip(chunk, results))
+               if tr and translation_check.garbled(src, tr, vocabulary, target_lang)]
+        if odd:
+            repaired[0] += len(odd)
+            again = translate_items([chunk[k] for k in odd], last)
+            for k, tr in zip(odd, again):
+                best = translation_check.better_retry(chunk[k], results[k], tr or "", vocabulary, target_lang)
+                repaired[1] += best != results[k]
+                results[k] = best
+        for k, (src, tr) in enumerate(zip(chunk, results)):
             if tr and kept(src, tr):
                 cache[src] = tr
                 failed.discard(src)
+                vocabulary.add(tr)
             else:
                 cache[src] = src
                 failed.add(src)
+                reason_of[src] = why.get(k) or translation_check.TAGS
+
+    def fail_all(chunk: List[str]) -> None:
+        for src in chunk:
+            cache[src] = src
+            failed.add(src)
+            reason_of[src] = translation_check.NETWORK
+
+    def after(chunk: List[str]) -> None:
+        nonlocal done, last_flush
         done += len(chunk)
         if done >= total or time.monotonic() - last_flush >= CLOUD_FLUSH_INTERVAL:
             flush()
@@ -1294,10 +1330,52 @@ def translate_with_cloud(
             except BaseException:
                 flush()  # iptalde ilerleme kaybolmasın
                 raise
+
+    def run_all(parts: List[List[str]], on_done: Callable[[List[str]], None], stop_on_error: bool = False) -> None:
+        """Partileri çevirir. İstekler paralel gider; denetim, yeniden sorma ve önbelleğe yazma sırayla burada
+        yapılır. stop_on_error: anahtar / kota hatasında kalan partiler gönderilmez (RuntimeError çağırana gider)."""
+        workers = min(cloud_parallel(provider), len(parts))
+        pool = None
+        if workers > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            pool = ThreadPoolExecutor(workers, thread_name_prefix="Bulut")
+        try:
+            answers = [pool.submit(first_answer, part) for part in parts] if pool else [None] * len(parts)
+            for part, future in zip(parts, answers):
+                try:
+                    run(part, future.result() if future is not None else None)
+                except RuntimeError as err:
+                    if stop_on_error:
+                        raise
+                    log(f"Uyarı: {err}")
+                    fail_all(part)
+                on_done(part)
+        finally:
+            if pool:
+                pool.shutdown(wait=False, cancel_futures=True)   # iptalde sıradaki partiler gönderilmez
+
+    chunks = [missing[i:i + batch_size] for i in range(0, total, batch_size)]
+    if min(cloud_parallel(provider), len(chunks)) > 1:
+        log(f"Paralel mod: {min(cloud_parallel(provider), len(chunks))} istek aynı anda.")
+    run_all(chunks, after)
+    # İlk turda düşen satırlar (geçici ağ hatası, partiyi bozan tek satır) küçük partilerle bir kez daha istenir.
+    retry = [s for s in dict.fromkeys(missing) if s in failed][:translation_check.RETRY_LIMIT]
+    if retry:
+        log(f"{len(retry)} satır ilk denemede çevrilemedi; küçük partilerle bir kez daha deneniyor…")
+        try:
+            step = translation_check.RETRY_BATCH
+            run_all([retry[i:i + step] for i in range(0, len(retry), step)], lambda part: None, stop_on_error=True)
+        except RuntimeError as err:   # anahtar / kota sorunu: kalanlar bir sonraki çalıştırmada denenir
+            log(f"Yeniden deneme durdu ({err}).")
+        finally:
+            flush()
+        log(f"Yeniden deneme: {sum(1 for s in retry if s not in failed)}/{len(retry)} satır kurtarıldı.")
+    translation_check.keep_reasons(failed, reason_of)
     if rechecked:
         log(f"Denetim: başka dile ya da alfabeye kayan {rechecked} satır yeniden istendi.")
     if repaired[0]:
         log(f"Denetim: bozulmuş sözcük içeren {repaired[0]} satır yeniden istendi, {repaired[1]} tanesi düzeldi.")
     if failed:
-        log(f"Uyarı: {len(failed)} satır {label} yanıtı geçersiz olduğu için kaynak metinle bırakıldı.")
+        log(f"Uyarı: {len(failed)} satır {label} yanıtı geçersiz olduğu için kaynak metinle bırakıldı "
+            f"({translation_check.failure_summary(reason_of, failed)}).")
     return done

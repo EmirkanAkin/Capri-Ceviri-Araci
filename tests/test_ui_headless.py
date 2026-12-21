@@ -234,3 +234,145 @@ def test_editor_consistency_tab_and_find_replace(ui):
     time.sleep(0.2)
     assert ["editor_replace", "gemini", "Siz", "Sen", False, False, True] in ui.js("__calls")
     assert ui.js("__errs") == []
+
+
+def test_inconsistent_tab_shows_glossary_groups_and_undo(ui):
+    """Tutarsız sekmesi: sözlük terimi grupları (Sözlükle düzelt) ve aynı cümle grupları; kaydedilen son değişiklik
+    için Geri al düğmesi. İngilizce arayüzde Türkçe metin kalmaz."""
+    ui.js("""S.editor = {model: "gemini", query: "", onlyReview: false, onlyIncons: true, total: 2, dirty: {}, compare: null,
+               undo: "Bul ve değiştir", items: [],
+               sources: [{model: "gemini", label: "Google Gemini", count: 2, review: 1}],
+               incons: [{kind: "term", key: "Elena", target: "Elena", count: 3,
+                         items: [{src: "Talk to Elena now.", tr: "Şimdi onunla konuş."}, {src: "Ask Elena.", tr: "Ona sor."}]},
+                        {key: "save", best: "Kaydet", items: [{src: "Save", tr: "Kaydet"}, {src: "save", tr: "kurtar"}]}]};
+             showPage("editor"); S.tour != null && endTour(); renderEditor();""")
+    time.sleep(0.2)
+    assert ui.js("document.querySelectorAll('#editorBody .inc-group').length") == 2
+    assert ui.js("!!document.querySelector('[data-term-fix=\"0\"]') && !!document.querySelector('[data-unify=\"1\"]')")
+    assert "1 satır daha" in ui.js("document.querySelector('#editorBody .inc-group').textContent")
+    assert ui.js("document.querySelector('#edUndo').title") == "Geri al: Bul ve değiştir"
+    ui.js("""window.__calls = []; call = async (name, ...args) => { __calls.push([name, ...args]); return {ok: true, msg: "ok"}; };
+             loadEditor = () => {}; document.querySelector('[data-term-fix="0"]').click();""")
+    time.sleep(0.2)
+    assert ["editor_fix_review", "gemini", ["Talk to Elena now.", "Ask Elena."]] in ui.js("__calls")
+    ui.js("document.querySelector('#edUndo').click()")
+    time.sleep(0.2)
+    assert ["editor_undo", "gemini"] in ui.js("__calls")
+    ui.js(f"I18N.set('en', {json.dumps(EN, ensure_ascii=False)}); renderEditor();")
+    time.sleep(0.3)
+    assert ui.js(LEAKS) == [], ui.js(LEAKS)
+    assert ui.js("document.querySelector('#edUndo').title") == "Undo: Find and replace"
+    assert ui.js("document.querySelector('.ed-bar').getBoundingClientRect().height") < 60, "araç çubuğu tek satır"
+    import os
+    if os.environ.get("CAPRI_UI_SHOT"):
+        import base64
+        Path(os.environ["CAPRI_UI_SHOT"]).write_bytes(base64.b64decode(ui.call("Page.captureScreenshot", {"format": "png"})["data"]))
+    assert ui.js("__errs") == []
+
+
+def test_short_line_engine_row_follows_the_hybrid_switch(ui):
+    ui.js("""window.__calls = []; call = async (name, ...args) => { __calls.push([name, ...args]); return S.settings; };
+             S.settings.hybrid = false; showPage("studio"); S.tour != null && endTour(); syncSettingsUi();
+             document.querySelector('#advPanel').classList.remove('hidden');""")
+    time.sleep(0.2)
+    assert ui.js("document.querySelector('#hybridEngineRow').getBoundingClientRect().height") == 0
+    ui.js("const t = document.querySelector('#hybridToggle'); t.checked = true; t.dispatchEvent(new Event('change', {bubbles: true}))")
+    time.sleep(0.2)
+    assert ui.js("document.querySelector('#hybridEngineRow').getBoundingClientRect().height") > 0
+    ui.js("const s = document.querySelector('#hybridEngine'); s.value = 'local'; s.dispatchEvent(new Event('change', {bubbles: true}))")
+    time.sleep(0.2)
+    assert ["update_settings", {"hybrid_engine": "local"}] in ui.js("__calls")
+    import os
+    if os.environ.get("CAPRI_UI_SHOT"):
+        import base64
+        ui.js("document.querySelector('#hybridEngineRow').scrollIntoView({block: 'center'})")
+        time.sleep(0.2)
+        Path(os.environ["CAPRI_UI_SHOT"]).write_bytes(base64.b64decode(ui.call("Page.captureScreenshot", {"format": "png"})["data"]))
+    assert ui.js("__errs") == []
+
+
+def test_script_picker_sends_only_the_chosen_files(ui):
+    ui.js("""window.__calls = [];
+             call = async (name, ...args) => { __calls.push([name, ...args]);
+               return name === "translatable_files" ? [{name: "chapter1", size: 52000}, {name: "story/chapter2", size: 2400000},
+                                                  {name: "screens", size: 900}] : true; };
+             S.tour != null && endTour(); openScriptPicker();""")
+    time.sleep(0.3)
+    assert ui.js("document.querySelectorAll('.pick-list input').length") == 3
+    assert ui.js("document.querySelector('[data-pick-go]').disabled"), "seçim yokken düğme kapalı"
+    assert ui.js("document.querySelector('.pick-size').textContent") == "51 KB"
+    ui.js("const b = document.querySelectorAll('.pick-list input'); b[0].click(); b[1].click();")
+    time.sleep(0.1)
+    assert ui.js("document.querySelector('.pick-count').textContent") == "2 / 3 dosya"
+    ui.js(f"I18N.set('en', {json.dumps(EN, ensure_ascii=False)})")
+    time.sleep(0.3)
+    assert ui.js(LEAKS) == [], ui.js(LEAKS)
+    import os
+    if os.environ.get("CAPRI_UI_SHOT"):
+        import base64
+        Path(os.environ["CAPRI_UI_SHOT"]).write_bytes(base64.b64decode(ui.call("Page.captureScreenshot", {"format": "png"})["data"]))
+    ui.js("document.querySelector('[data-pick-go]').click()")
+    time.sleep(0.3)
+    assert ["translate", 0, ["chapter1", "story/chapter2"]] in ui.js("__calls")
+    assert not ui.js("document.querySelector('.pick-modal')")
+    assert ui.js("__errs") == []
+
+
+def test_subtitle_area_is_adjusted_on_the_window_preview(ui):
+    ui.js("""window.__calls = [];
+             const cv = document.createElement("canvas"); cv.width = 1280; cv.height = 720;
+             const g = cv.getContext("2d"); g.fillStyle = "#345"; g.fillRect(0, 0, 1280, 720);
+             g.fillStyle = "#fff"; g.font = "32px Segoe UI"; g.fillText("Where did everyone go?", 200, 620);
+             window.__shot = cv.toDataURL("image/jpeg");
+             call = async (name, ...args) => { __calls.push([name, ...args]);
+               if (name === "ocr_area_text") return "Hello there";
+               return name === "ocr_area_preview" ? { ok: true, image: __shot, area: args[1] ? [0.2, 0.2, 0.2, 0.2] : [0.1, 0.7, 0.5, 0.2],
+                 origin: args[1] ? "none" : "found", text: "Where did everyone go?" } : true; };
+             showPage("ocr");""")
+    time.sleep(0.2)
+    ui.js("""S.tour != null && endTour(); document.documentElement.style.zoom = 1.25;       // büyük yazı boyutu
+             $("#ocrAutoBtn").disabled = false; $("#ocrAutoBtn").click();""")
+    time.sleep(0.5)
+    assert "everyone" in ui.js("document.querySelector('.area-read b').textContent")
+    box = "document.querySelector('.area-box')"
+    stage = ui.js("(() => { const r = document.querySelector('.area-stage img').getBoundingClientRect(); return [r.width, r.height]; })()")
+
+    def drag(target, dx, dy):                                    # fare olayları yalnızca headless Edge'in içinde
+        x, y = ui.js(f"(() => {{ const r = {target}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+        for kind, px, py in (("mousePressed", x, y), ("mouseMoved", x + dx, y + dy), ("mouseReleased", x + dx, y + dy)):
+            ui.call("Input.dispatchMouseEvent", {"type": kind, "x": px, "y": py, "button": "left", "buttons": 1, "clickCount": 1})
+
+    def area():
+        return [round(float(v.rstrip("%")) / 100, 2) for v in
+                ui.js(f"['left', 'top', 'width', 'height'].map((k) => {box}.style[k])")]
+    drag(box, stage[0] * 0.1, -stage[1] * 0.1)
+    assert area() == [0.2, 0.6, 0.5, 0.2]
+    drag(f"{box}.querySelector('[data-grip=se]')", stage[0] * 0.9, stage[1] * 0.1)
+    assert area() == [0.2, 0.6, 0.8, 0.3], "pencerenin dışına taşmaz"
+    ui.js(f"""{box}.dispatchEvent(new KeyboardEvent("keydown", {{ key: "ArrowUp", bubbles: true }}));
+              {box}.dispatchEvent(new KeyboardEvent("keydown", {{ key: "ArrowLeft", shiftKey: true, bubbles: true }}));""")
+    assert area() == [0.2, 0.59, 0.79, 0.3]
+    time.sleep(0.5)
+    assert ui.js("document.querySelector('.area-read b').textContent") == "Hello there"
+    assert ui.js("__calls.filter((c) => c[0] === 'ocr_area_text').length") == 1, "sürüklerken her adımda okunmaz"
+    ui.js(f"I18N.set('en', {json.dumps(EN, ensure_ascii=False)})")
+    time.sleep(0.3)
+    assert ui.js(LEAKS) == [], ui.js(LEAKS)
+    import os
+    if os.environ.get("CAPRI_UI_SHOT"):
+        import base64
+        Path(os.environ["CAPRI_UI_SHOT"]).write_bytes(base64.b64decode(ui.call("Page.captureScreenshot", {"format": "png"})["data"]))
+    ui.js("document.querySelector('[data-area=go]').click()")
+    time.sleep(0.1)
+    sent = ui.js("__calls.filter((c) => c[0] === 'ocr_area_watch')")
+    assert len(sent) == 1 and [round(v, 2) for v in sent[0][1]] == [0.2, 0.59, 0.79, 0.3]
+    assert not ui.js("!!document.querySelector('.area-modal')")
+
+    ui.js("$('#ocrAutoBtn').click()")
+    time.sleep(0.3)
+    ui.js("document.querySelector('[data-area=search]').click()")
+    time.sleep(0.3)
+    assert area() == [0.2, 0.2, 0.2, 0.2] and "No subtitles" in ui.js("document.querySelector('.area-note').textContent")
+    ui.js(f"{box}.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Escape', bubbles: true }}))")
+    time.sleep(0.1)
+    assert ui.js("__calls.filter((c) => c[0] === 'ocr_area_watch').at(-1)") == ["ocr_area_watch", None] and ui.js("__errs") == []

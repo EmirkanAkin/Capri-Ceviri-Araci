@@ -33,7 +33,8 @@ import paths
 paths.harden_stdio()
 
 import providers as prov
-from backup_system import add_to_backup, capri_changed, create_game_backup, list_game_backups, restore_game_backup
+from backup_system import (FILES_IN_USE, add_to_backup, capri_changed, changed_only_between, create_game_backup, list_game_backups,
+                           restore_game_backup, restore_written, written_state)
 from engine_common import Glossary, TranslationCache, TranslationCancelled, cache_file_for, interjection_only, localize_interjection
 from languages import get_all_source_languages, get_all_target_languages
 TARGET_CODES = {c for _l, c in get_all_target_languages()}
@@ -48,7 +49,7 @@ import translation_plan
 import cloud_providers
 from user_errors import describe_error
 
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.1.2"
 from paths import APP_DIR, FROZEN, GLOSSARY_DIR, ICON_FILE, RES_DIR, WEB_DIR, seed_user_files
 SOUNDS_DIR = RES_DIR / "assets"
 import gpu_runtime
@@ -68,6 +69,7 @@ ENGINE_LABELS = {
     "wolf": "WOLF RPG",
 }
 KAG_ENGINES = ("tyrano", "kirikiri")
+IN_PLACE_ENGINES = ("unity", "rpgmaker", "godot", "wolf", *KAG_ENGINES)   # çeviri oyunun kendi dosyalarına yazılır
 MODEL_LABELS = {
     "gemini": "Google Gemini",
     "openai": "OpenAI",
@@ -90,31 +92,38 @@ DEFAULT_SETTINGS = {
     "gpu_auto": True,
     "ocr_hotkey": "Ctrl+Shift+T", "pin_hotkey": "Ctrl+Shift+Y", "ocr_model": "",
     "ocr_interval": 350, "ocr_place": "below",
+    "ocr_window_title": "",    # ekran çevirisinde seçilen oyun penceresinin başlığı: oyun yeniden açılınca yine seçilir
+    "ocr_window_area": [],     # o pencerede izlenen alan, pencereye oranla (x, y, genişlik, yükseklik)
     "update_repo": "", "update_check": True, "ocr_speak": False, "tour_done": False, "game_tour_done": False, "tours_seen": [],
     "scan_on_start": True, "renpy_compile_check": True, "scan_folders": [], "scan_dismissed": [], "sound": True, "notify": True, "memory": True, "ui_language": None,
     "auto_names": True,        # ilk çeviride karakter adlarını tarayıp oyuna özel sözlüğe ekle
     "hybrid": False,           # karma motor: bulut seçiliyken kısa satırlar indirilmiş OPUS-MT / NLLB ile
+    "hybrid_engine": "auto",   # karma motorda kısa satırlar: auto (OPUS-MT, yoksa NLLB), opus, nllb, local, ollama
     "ui_theme": "dark",        # arayüz teması: dark / light / system
     "ui_scale": 1.0,           # yazı boyutu (CSS yakınlaştırması): 0.9 / 1 / 1.1 / 1.25
     "local_model": None,       # dahili yerel model (local_llm.CATALOG kimliği); None: ekran kartına göre önerilen
 }
 # Güncelleme penceresinde ve GitHub sürüm notunda gösterilir; ayrıntılar CHANGELOG.md'de. Her sürümde yenilenmeli:
 # WHATS_NEW_VERSION, APP_VERSION'la aynı değilse sürüm derlemesi durur (build_exe.py --check-tag).
-WHATS_NEW_VERSION = "1.1.1"
+WHATS_NEW_VERSION = "1.1.2"
 WHATS_NEW = [
-    "Yeni metin bulma motoru: oyunlarda gözden kaçan metinler de çevriliyor",
-    "Çeviriden sonra oyunda kaynak dilde kalan cümleler bildiriliyor",
-    "Unity: oyunun hazır İngilizce çeviri paketi (XUnity) Türkçeye çevriliyor",
-    "RPG Maker: eklenti dosyalarındaki sahneler de çevriliyor",
-    "Gemini: kabul edilmeyen API anahtarı artık çeviriyi kilitlemiyor",
-    "Durdur düğmesi çeviriyi hemen durduruyor",
-    "RPG Maker MV: yedek font oyunun bütün yazı tiplerine ekleniyor",
-    "Maskot Capri göz kırpıyor ve konuşuyor",
-    "Yetişkin (NSFW) sözlüğü artık varsayılan olarak açık",
+    "Oyun güncellendikten sonra çeviri yeni sürüme sorunsuz yeniden uygulanıyor",
+    "Denemeden sonra devam ederken satırlar iki kez çevrilmiyor",
+    "Elektrik kesintisi, dolu disk ya da açık oyun dosyaları yarım bırakmıyor",
+    "Dosya seçerek çeviri: yalnızca istediğin bölüm, harita ya da sahne",
+    "Bulut motorlarında paralel istekler: büyük oyunlar daha hızlı çevriliyor",
+    "Bozuk sözcükler ve başka dilde kalan satırlar yakalanıp yeniden çevriliyor",
+    "Editör: geri alma geçmişi ve sözlük terimini kaybeden satırları toplu düzeltme",
+    "Ekran çevirisi: altyazı alanı önizlemede ayarlanıyor ve hatırlanıyor",
+    "RPG Maker: metinler oyunun yazı tipiyle ölçülüp pencereye sığdırılıyor",
 ]
 UI_PORT = 42001
 QUEUE_ASK_TIMEOUT = 60      # toplu çeviride onay sorusu en çok bu kadar bekler
+HYBRID_ENGINES = ("opus", "nllb", "local", "ollama")   # karma motorda kısa satırlar için seçilebilen yerel motorlar
+UNDO_STEPS = 20            # Editörde geri alınabilecek kayıtlı değişiklik sayısı (proje × motor başına)
+UNDO_LINES = 100_000       # geri alma geçmişinde en çok bu kadar satır tutulur
 REVIEW_FIX_LIMIT = 400     # "İncelenmelileri düzelt" bir seferde en çok bu kadar satır gönderir
+WRITE_WINDOW = 1800.0      # yarıda kesilen yazmada Capri'nin dosyaları bu süre (sn) içinde yazılmış olmalı
 COST_CONFIRM_USD = 3.0     # ücretli API'de bu tutarın üstündeki çeviriler başlamadan onay ister
 NOTO = "https://github.com/notofonts/noto-cjk/raw/main/Sans/SubsetOTF/{0}/NotoSans{0}-Regular.otf"
 NOTO_FONTS = {"ja": NOTO.format("JP"), "zh-CN": NOTO.format("SC"), "zh-TW": NOTO.format("TC"), "ko": NOTO.format("KR")}
@@ -613,6 +622,7 @@ class TermRules:
 
     def __init__(self, terms: Dict[str, str]):
         self.rules: List[Tuple["re.Pattern", str, str]] = []
+        self.names: Dict[str, Tuple[str, str]] = {}      # küçük harfli kaynak → (kaynak, hedef) özgün yazımlarıyla
         sources = set()
         for source, target in (terms or {}).items():
             source, target = str(source).strip(), str(target or "").strip()
@@ -621,6 +631,7 @@ class TermRules:
             flags = 0 if source[:1].isupper() else re.IGNORECASE
             self.rules.append((re.compile(r"(?<![\w])" + re.escape(source) + r"(?![\w])", flags), target.casefold(),
                                source.casefold()))
+            self.names[source.casefold()] = (source, target)
             sources.add(source)
         # Ön eleme özgün yazımla kurulur: "İ".casefold() iki karakterdir ve büyük/küçük harf duyarsız regex onu "İ" ile eşleştirmez
         alternatives = sorted((re.escape(x) for x in sources), key=len, reverse=True)
@@ -635,6 +646,102 @@ class TermRules:
             return False
         lowered, folded = src.casefold(), tr.casefold()
         return any(key in lowered and target not in folded and rx.search(src) for rx, target, key in self.rules)
+
+    def missing(self, src: str, tr: str) -> List[str]:
+        """Kaynakta geçip çeviride bulunmayan terimlerin küçük harfli anahtarları (lost ile aynı kural)."""
+        if not self.lost(src, tr):
+            return []
+        lowered, folded = src.casefold(), tr.casefold()
+        return [key for rx, target, key in self.rules if key in lowered and target not in folded and rx.search(src)]
+
+    def groups(self, cache: Dict[str, str], limit: int = 200, per_group: int = 50) -> List[Dict[str, Any]]:
+        """Sözlükteki terimi kaybeden satırlar, terime göre gruplu (Editör'deki "Tutarsız" sekmesi). En çok satırı
+        etkileyen terim önce gelir."""
+        found: Dict[str, List[Dict[str, str]]] = {}
+        counts: Dict[str, int] = {}
+        for src, tr in cache.items():
+            if isinstance(tr, str):
+                for key in self.missing(src, tr):
+                    counts[key] = counts.get(key, 0) + 1
+                    rows = found.setdefault(key, [])
+                    if len(rows) < per_group:
+                        rows.append({"src": src, "tr": tr})
+        out = []
+        for key in sorted(found, key=lambda k: -counts[k])[:limit]:
+            source, target = self.names[key]
+            out.append({"kind": "term", "key": source, "target": target, "count": counts[key], "items": found[key]})
+        return out
+
+
+FILE_PICK_ENGINES = ("renpy", *IN_PLACE_ENGINES)   # "Dosya seç" ile kısmen çevrilebilen motorlar
+
+
+def text_file(text: Any) -> str:
+    """Metin biriminin geldiği dosya (motorlar alanı farklı adlandırıyor: file, path, file_path)."""
+    for attr in ("file", "path", "file_path"):
+        value = getattr(text, attr, None)
+        if value:
+            return str(value).replace("\\", "/")
+    return ""
+
+
+def file_lines(texts: Iterable[Any]) -> List[Dict[str, Any]]:
+    """Dosya başına benzersiz satır sayısı (ada göre doğal sıra): {name, lines}."""
+    lines: Dict[str, set] = {}
+    for t in texts:
+        if t.original.strip():
+            lines.setdefault(text_file(t), set()).add(t.original)
+    natural = lambda name: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", name)]
+    return [{"name": name, "lines": len(lines[name])} for name in sorted(lines, key=natural) if name]
+
+
+def _rel_name(path: Any, base: Path) -> str:
+    """Dosyanın veri klasörüne göre göreli adı (dışındaysa yalnızca adı)."""
+    path = Path(path)
+    try:
+        return path.relative_to(base).as_posix()
+    except ValueError:
+        return path.name
+
+
+def rpgm_files(texts: Iterable[Any], data_dir: Path) -> List[Dict[str, Any]]:
+    """RPG Maker'ın çevrilecek metin içeren dosyaları: {name, lines (benzersiz satır), label (harita adı)}. Haritalar
+    numara sırasıyla, ardından diğer dosyalar ada göre."""
+    lines: Dict[str, set] = {}
+    for t in texts:
+        if t.original.strip():
+            lines.setdefault(_rel_name(t.file_path, data_dir), set()).add(t.original)
+    names: Dict[int, str] = {}
+    infos = _read_json(data_dir / "MapInfos.json", [])
+    for item in infos if isinstance(infos, list) else []:
+        if isinstance(item, dict) and isinstance(item.get("id"), int):
+            names[item["id"]] = str(item.get("name") or "").strip()
+
+    def label(name: str) -> str:
+        m = re.fullmatch(r"Map(\d+)\.\w+", name)
+        return names.get(int(m.group(1)), "") if m else ""
+
+    def order(name: str):
+        m = re.fullmatch(r"Map(\d+)\.\w+", name)
+        return (0, int(m.group(1)), "") if m else (1, 0, name.lower())
+
+    return [{"name": name, "lines": len(lines[name]), "label": label(name)} for name in sorted(lines, key=order)]
+
+
+def match_window(windows: List[Dict[str, Any]], title: str) -> Optional[int]:
+    """Hatırlanan başlıkla açık pencere: önce birebir aynı başlık; yoksa yalnızca sayıları (FPS, sürüm) farklı tek
+    pencere. Birden çok aday varsa hiçbiri seçilmez."""
+    title = (title or "").strip()
+    if not title:
+        return None
+    for w in windows:
+        if str(w.get("title") or "").strip() == title:
+            return int(w["hwnd"])
+    loose = re.sub(r"\d+", "#", title.casefold())
+    if not re.search(r"[^\W\d_]", loose):
+        return None
+    hits = [w for w in windows if re.sub(r"\d+", "#", str(w.get("title") or "").strip().casefold()) == loose]
+    return int(hits[0]["hwnd"]) if len(hits) == 1 else None
 
 
 def term_rules(terms: Dict[str, str]) -> TermRules:
@@ -670,6 +777,10 @@ def _mtime_ns(path: Optional[Path]) -> Optional[int]:
 
 def review_path_for(cache_path: Path) -> Path:
     return DATA_DIR / "reports" / f"{cache_path.stem}.review.json"
+
+
+def undo_path_for(cache_path: Path) -> Path:
+    return DATA_DIR / "reports" / f"{cache_path.stem}.undo.json"
 
 
 def _read_json(path: Path, default: Any) -> Any:
@@ -878,7 +989,7 @@ class CapriBridge:
         self._speeds = SpeedStore(DATA_DIR / "speeds_v2.json")   # v2: Gemini hızlandı, eski ölçümler geçersiz
         self._editor_cache: Optional[Tuple[Tuple[str, int], Dict[str, str], Dict[str, bool]]] = None
         self._font_prev: Optional[Tuple[Tuple[str, int, str], Dict[str, Any]]] = None   # son font önizlemesi
-        self._incons: Optional[Tuple[Tuple[str, Optional[int]], List[Dict[str, Any]]]] = None   # tutarsız gruplar
+        self._incons: Optional[Tuple[Tuple[Any, ...], List[Dict[str, Any]]]] = None   # tutarsız gruplar
         self._editor_fold: Optional[Tuple[Dict[str, str], Dict[str, Tuple[str, str]]]] = None
         self._review_ctx: Optional[Tuple[Tuple[Any, ...], Any]] = None   # editör: incelenmeli satır bağlamı
         self._fit_missing: set = set()                 # çeviri klasörü olmayan Ren'Py oyunları (sınır hesaplanamaz)
@@ -916,6 +1027,7 @@ class CapriBridge:
         self._ocr_restore_main = False
         self._ocr_last_rect: Optional[Tuple[int, int, int, int]] = None
         self._ocr_hwnd: Optional[int] = None       # Ekran çevirisi sayfasında seçilen oyun penceresi
+        self._ocr_preview: Optional[Tuple[int, Any]] = None   # alan ayarlama penceresi açıkken (pencere, görüntüsü)
         self._ocr_anchor: Dict[str, Any] = {}
         self._ocr_cache: "collections.OrderedDict[Tuple[str, str, str], str]" = collections.OrderedDict()
         self._ocr_history: "collections.deque[Dict[str, Any]]" = collections.deque(maxlen=50)   # yalnızca bellekte
@@ -1288,7 +1400,10 @@ class CapriBridge:
             path.unlink()
         if failed:
             self._notify(f"{_n(len(failed))} satır incelenmeli",
-                         "Bu satırlar çevrilemedi ve İngilizce kaldı. Editörde düzeltebilir ya da çeviriyi yeniden başlatabilirsin.",
+                         ("Bu satırlar çeviri sağlayıcısının içerik filtresine takıldı ve kaynak dilde kaldı. Yeniden "
+                          "denemek işe yaramaz; editörde elle çevirebilir ya da başka bir sağlayıcı seçebilirsin.")
+                         if translation_check.mostly_blocked(failed) else
+                         "Bu satırlar çevrilemedi ve kaynak dilde kaldı. Editörde düzeltebilir ya da çeviriyi yeniden başlatabilirsin.",
                          "warn", "edit", {"label": "Editörde aç", "page": "editor"})
 
     # ── Durum ────────────────────────────────────────────────────────────────
@@ -1792,6 +1907,8 @@ class CapriBridge:
             analysis["advice"].insert(0, {"tone": "warn", "text": OUTDATED_NOTE, "action": "reapply",
                                           "action_label": "Çeviriyi yeniden uygula"})
         self._check_runtime_errors(game, analysis, current)
+        if game["type"] == "unity":
+            self._safely(lambda: self._unity_seen_advice(game, analysis))
         stats = analysis.get("stats") or {}
         self._library.upsert(game["root"], touch=False, lines=analysis.get("lines"), unique=stats.get("unique"),
                              status=None if current.get("status") in ("translated", "paused", "error") else "analyzed")
@@ -1877,6 +1994,9 @@ class CapriBridge:
             analysis["stats"] = analysis.get("stats") or {}
 
     def _workers(self, model: str) -> int:
+        """Aynı anda giden istek sayısı (süre tahmini ve ölçülen hızın işçi başına kaydı için)."""
+        if model in cloud_providers.TRANSLATE_IDS:
+            return prov.cloud_parallel(model)        # bulut: partiler paralel gider (providers.translate_with_cloud)
         if model != "gemini":
             return 1
         keys = prov.load_provider_config().gemini_keys or []
@@ -2064,6 +2184,50 @@ class CapriBridge:
             "summary": f"{_n(len(texts) + (len(pack.pairs) if pack else 0))} satır ({_n(unique)} benzersiz) bulundu.",
             "meta": f"{_n(unique)} satır",
         }
+
+    def _unity_seen_advice(self, game: Dict[str, Any], analysis: Dict[str, Any]) -> None:
+        """XUnity'nin oyunda görüp çeviremediği metinler oyun oynandıkça artar: analiz diskten gelse de her açılışta
+        yeniden sayılır. Çeviri belleğinde karşılığı olan (ör. aynen bırakılan "Ultra") ve dil adı sayılmaz."""
+        import unity_xunity
+        from unity_bepinex import is_bepinex_installed
+        analysis["advice"] = [a for a in analysis.get("advice") or [] if a.get("kind") != "seen"]
+        root = Path(getattr(game.get("info"), "root", None) or game["root"])
+        if not is_bepinex_installed(root):
+            return
+        try:
+            # analiz arka planda sürerken başka projeye geçilmiş olabilir: yol analiz edilen oyundan
+            path = cache_path_for(Path(game["root"]), game["type"], self._settings["model"], self._settings["target"])
+            cache = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cache = {}
+        seen = [t for t in unity_xunity.seen_untranslated(root, self._settings["target"]) if not language_code(t)]
+        numbered = unity_xunity.number_templates(seen)          # çeviride olduğu gibi: kalıp başına bir metin
+        members = {text for group in numbered.values() for text in group}
+        seen = [t for t in [t for t in seen if t not in members] + list(numbered) if t not in cache]
+        if seen:
+            analysis["advice"].append({
+                "tone": "info", "kind": "seen", "action": "translate", "action_label": "Çevir",
+                "text": f"Oyunu oynarken görülen {_n(len(seen))} metin henüz çevrilmedi. "
+                        "Çevir'e bir kez daha basınca bunlar da çevrilir."})
+
+    def _unity_number_templates(self, seen: List[str]) -> Tuple[List[str], Dict[str, List[str]]]:
+        """Sayısı değişen görülmüş metinler kalıba indirilir ("Gold: 1234", "Gold: 1250" → "Gold: {0}"): kalıp bir kez
+        çevrilir, oyunda her sayıyla eşleşir. (çevrilecek metinler, {kalıp: üyeler})"""
+        import unity_xunity
+        numbered = unity_xunity.number_templates(seen)
+        if not numbered:
+            return seen, {}
+        members = {text for group in numbered.values() for text in group}
+        self._log(f"Sayısı değişen {_n(len(members))} metin {_n(len(numbered))} kalıba indirildi (XUnity düzenli ifadesi)")
+        return [text for text in seen if text not in members] + sorted(numbered), numbered
+
+    def _unity_seen_untranslated(self, info: Any, texts: List[Any], pack: Any) -> List[str]:
+        """XUnity'nin oyunda görüp çeviremediği (Passthrough kaydı), dosyalardan çıkarılan metinler dışındaki metinler.
+        Dil adları kendi kuralıyla çevrildiği için sayılmaz."""
+        import unity_xunity
+        known = {t.original for t in texts} | set(pack.values if pack else ())
+        return [t for t in unity_xunity.seen_untranslated(info.root, self._settings["target"])
+                if t not in known and not language_code(t)]
 
     def _with_xunity_pack(self, info: Any, texts: List[Any]) -> Tuple[List[Any], Any]:
         """Oyunun gösterdiği dil XUnity çeviri paketinden geliyorsa (ör. hayran İngilizcesi) paket ve paketin
@@ -2258,18 +2422,81 @@ class CapriBridge:
                                 "sayfasından modeli yeniden indir, ortam da kurulur.")
             prov.release_offline_engines()  # Önizleme modelini VRAM'den boşalt
 
-    def translate(self, trial: int = 0) -> bool:
-        """trial > 0: deneme çevirisi (yalnızca ilk `trial` yeni satır modele gider; kalanı sonraki çeviride)."""
-        return self._run_task("Çeviri", lambda: self._translate_game(trial=max(0, int(trial or 0))))
+    def translate(self, trial: int = 0, only: Optional[List[str]] = None) -> bool:
+        """trial > 0: deneme çevirisi (yalnızca ilk `trial` yeni satır modele gider; kalanı sonraki çeviride).
+        only: yalnızca bu dosyaların satırları çevrilir (translatable_files adları; kalanı sonraki çeviride)."""
+        chosen = [str(x) for x in only] if only else None
+        return self._run_task("Çeviri", lambda: self._translate_game(trial=max(0, int(trial or 0)), only=chosen))
+
+    def translatable_files(self) -> List[Dict[str, Any]]:
+        """Dosya seçerek çeviri için açık oyunun dosyaları: Ren'Py betikleri ({name, size}), RPG Maker veri dosyaları
+        ve Unity varlıkları ({name, lines, label}: harita / sahne adıyla), diğer motorlarda {name, lines}."""
+        game = self._game
+        if not game or game.get("type") not in FILE_PICK_ENGINES:
+            return []
+        try:
+            if game["type"] == "renpy":
+                from engine_renpy import analyze_game, script_names
+                return script_names(analyze_game(game["root"], lambda *_: None))
+            if game["type"] == "rpgmaker":
+                from engine_rpgmaker import detect_rpgmaker_game
+                info = game.get("info") or detect_rpgmaker_game(game["root"])
+                texts = game.get("texts") if game.get("texts") is not None else self._rpgm_extract(info)
+                return rpgm_files(texts, Path(info.data_dir))
+            if game["type"] == "unity":
+                from engine_unity import detect_unity_game, extract_texts_unity, file_groups
+                info = game.get("info") or detect_unity_game(game["root"])
+                texts = game.get("texts")
+                if texts is None:              # büyük oyunda uzun sürer: çeviri başlayınca yeniden okunmasın
+                    texts = extract_texts_unity(info, self._log)
+                    if self._game is game and not self._busy:
+                        game.update(info=info, texts=texts)
+                return file_groups(info, texts)
+            texts = game.get("texts")
+            return file_lines(texts if texts is not None else self._file_engine_texts(game))
+        except Exception as exc:                # bozuk bir varlık listeyi değil, yalnızca seçimi engellesin
+            self._log(f"Oyunun dosyaları okunamadı: {exc}")
+            return []
+
+    def _file_engine_texts(self, game: Dict[str, Any]) -> List[Any]:
+        """WOLF / Godot / TyranoScript / KiriKiri metinleri (analiz önbellekten geldiyse bellekte metin yoktur)."""
+        quiet = lambda *_: None
+        if game["type"] == "wolf":
+            import engine_wolf
+            info = engine_wolf.detect_wolf(game["root"])
+            return engine_wolf.extract_texts(info, log=quiet) if info is not None and not info.archived else []
+        if game["type"] == "godot":
+            import engine_godot
+            info = engine_godot.detect_godot(game["root"])
+            if info is None or info.encrypted:
+                return []
+            engine_godot.load_details(info)
+            return engine_godot.extract_texts(info, log=quiet)
+        from engine_kag import detect_kag_game, extract_texts
+        info = detect_kag_game(game["root"])
+        return extract_texts(info, log=quiet) if info is not None and not info.encrypted else []
 
     def _short_translator(self) -> Optional[Callable[[List[str]], Dict[str, str]]]:
-        """Karma motor: bulut motoru seçiliyken kısa satırlar için indirilmiş yerel model (OPUS-MT, yoksa NLLB)."""
+        """Karma motor: bulut motoru seçiliyken kısa satırlar için yerel motor. "auto" indirilmiş OPUS-MT'yi, yoksa
+        NLLB'yi kullanır; ayarda dahili yerel model ya da Ollama da seçilebilir. Seçilen motor hazır değilse kısa
+        satırlar da bulutla çevrilir (günlüğe yazılır)."""
         s = self._settings
         if not s.get("hybrid") or s["model"] in ("local", "ollama", "opus", "nllb"):
             return None
-        from engine_common import TranslationEngine
+        from engine_common import TranslationEngine, make_llm_engine
         source = "en" if s["source"] == "auto" else s["source"]
-        for kind in ("opus", "nllb"):
+        choice = s.get("hybrid_engine") or "auto"
+        kinds = ("opus", "nllb") if choice not in HYBRID_ENGINES else (choice,)
+        for kind in kinds:
+            if kind in ("local", "ollama"):
+                llm = self._hybrid_llm(kind)
+                if not llm:
+                    continue
+
+                def run_llm(lines: List[str], kind: str = kind, llm: Tuple[str, str] = llm) -> Dict[str, str]:
+                    engine = make_llm_engine(kind, llm[0], llm[1], None, None, self._log, s["target"], source)
+                    return engine.translate_batch(lines)
+                return run_llm
             if kind == "opus" and (s["target"] != "tr" or source != "en"):
                 continue
             status = prov.get_offline_model_status(kind)
@@ -2285,38 +2512,72 @@ class CapriBridge:
                 finally:
                     engine.unload_model()
             return run
+        if choice != "auto":
+            self._log(f"Karma motor: {MODEL_LABELS.get(choice, choice)} hazır değil; kısa satırlar da "
+                      f"{MODEL_LABELS.get(s['model'], s['model'])} ile çevriliyor.")
         return None
 
-    def _translate_game(self, trial: int = 0) -> None:
+    def _hybrid_llm(self, kind: str) -> Optional[Tuple[str, str]]:
+        """Karma motor için hazır yerel LLM: (model, sunucu adresi) ya da None."""
+        try:
+            if kind == "local":
+                import local_llm
+                model_id = self._local_model_id(ocr=True)          # kısa satırlarda hızlı tek satır modeli
+                ready = local_llm.server_exe() is not None and local_llm.model_installed(model_id)
+                return (model_id, "") if ready else None
+            cfg = prov.load_provider_config()
+            ok, _models, _msg = prov.test_ollama_service(cfg.ollama_host)
+            return (cfg.ollama_model, cfg.ollama_host) if ok and cfg.ollama_model else None
+        except Exception as exc:
+            self._log(f"Karma motor: {kind} denetlenemedi ({exc}).")
+            return None
+
+    def _translate_game(self, trial: int = 0, only: Optional[List[str]] = None) -> None:
         """Seçili oyunu çevirir (görev iş parçacığında; toplu çeviri de bunu kullanır)."""
         game = self._require_game()
+        game["only_files"] = only if only and game["type"] in FILE_PICK_ENGINES else None
         self._wait_for_analysis()
         self._check_model_ready(game["type"])
         s = self._settings
+        updated = self._game_updated(game)
         current = self._library.get(game["root"]) or {}
-        game["skip_backup"] = False
+        game.update(skip_backup=False, restored_from=None)     # önceki çalışmanın yedeği bu çalışmaya taşınmaz
         analysis = game.get("analysis")
         plan = self._estimate(game) if analysis else None
         cost = (plan or {}).get("cost") or {}
         if not trial and s["model"] in CLOUD_MODELS and (cost.get("usd") or 0) >= COST_CONFIRM_USD and not self._ask(
-                "Ücretli çeviri", f"Bu çeviri {MODEL_LABELS[s['model']]} hesabından yaklaşık {cost['usd']:.2f} $ tutabilir "
-                f"({_n(plan['pending'])} satır). Devam edilsin mi?"):
+                "Ücretli çeviri",
+                (f"Oyunun tamamı {MODEL_LABELS[s['model']]} hesabından yaklaşık {cost['usd']:.2f} $ tutar "
+                 f"({_n(plan['pending'])} satır); seçtiğin dosyalar bunun bir kısmı. Devam edilsin mi?") if game["only_files"]
+                else (f"Bu çeviri {MODEL_LABELS[s['model']]} hesabından yaklaşık {cost['usd']:.2f} $ tutabilir "
+                      f"({_n(plan['pending'])} satır). Devam edilsin mi?")):
             return
-        written_before = current.get("status") == "translated" or (
-            current.get("status") != "paused" and self._capri_changed(game))
-        if written_before and not self._prepare_retranslation(game):
-            return
-        self._library.upsert(game["root"], status="translating", model=s["model"], target=s["target"])
+        status = current.get("status")
+        if status == "translated" or (status != "paused" and self._capri_changed(game)):
+            if not self._prepare_retranslation(game):
+                return
+        elif status == "paused":
+            self._prepare_resume(game, current)
+        elif updated:
+            self._keep_update(game, current)
+        # Orijinaller geri yüklenemediyse (yedek kapalı, eski sürümde yapılmış deneme) oyundaki çeviriler kaynak sanılmasın
+        outputs = [t for src, t in _read_json(self._cache_path(), {}).items() if isinstance(t, str) and t != src] \
+            if (status == "paused" or updated) and game["type"] in IN_PLACE_ENGINES and not game.get("restored_from") else ()
+        # Parmak izi yazma bitince yeniden kaydedilir: yarıda kesilen yazma "oyun güncellendi" sanılmasın
+        self._library.upsert(game["root"], status="translating", model=s["model"], target=s["target"], resume_stamp="",
+                             write_started=0)
         self._translating = True
         self._emit_project(game["root"])
         self._log(f"Çeviri başladı: {game['title']} · {MODEL_LABELS[s['model']]} · {s['source']} → {s['target']}")
         if plan:
             self._eta_prior = plan["seconds"] / plan["pending"] if plan["pending"] else None
+        if game["type"] in IN_PLACE_ENGINES:
+            self._safely(lambda: self._warn_if_running(game, before=True))
         started = time.monotonic()
-        failed: set = set()
+        failed: set = translation_check.Failed()       # nedenleriyle (sonuç bildirimi nedene göre öneride bulunur)
         self._safely(lambda: self._auto_character_names(game))
         self._seed_memory(self._cache_path())          # başka oyunlarda çevrilmiş arayüz metinleri
-        translation_plan.begin(limit=trial or None, short_translate=self._short_translator())
+        translation_plan.begin(limit=trial or None, short_translate=self._short_translator(), outputs=outputs)
         try:
             written = getattr(self, f"_translate_{game['type']}")(game, failed)
         finally:
@@ -2341,25 +2602,34 @@ class CapriBridge:
         if not written and not failed and game["type"] != "renpy":
             raise UserError("Oyuna yazılacak satır bulunamadı; oyunda değişiklik yapılmadı. Ayrıntı Teknik günlükte.")
         if failed and not written:
+            if translation_check.mostly_blocked(failed):
+                raise UserError(f"{_n(len(failed))} satırın hiçbiri çevrilemedi: çeviri sağlayıcısının içerik filtresi "
+                                "metinleri engelledi. Başka bir sağlayıcı seçip tekrar dene.")
             raise UserError(f"{_n(len(failed))} satırın hiçbiri çevrilemedi. API anahtarını ve kotanı kontrol edip "
                             "tekrar dene.")
-        if trial and run_plan.skipped:
-            # Deneme: oyuna ilk satırlar yazıldı; kalanı "Kaldığı yerden devam et" ile (önbellek sayesinde yeniden ödenmez)
-            done = trial - (run_plan.limit or 0)
+        partial = bool(game.pop("only_files", None))
+        if (trial or partial) and run_plan.skipped:
+            # Deneme ya da seçilen dosyalar: oyuna yazıldı; kalanı "Kaldığı yerden devam et" ile (önbellek sayesinde
+            # yeniden ödenmez)
+            done = run_plan.sent
+            label = "Deneme çevirisi" if trial else "Seçilen dosyalar çevrildi"
             self._library.upsert(game["root"], status="paused", paused_done=done, paused_total=done + run_plan.skipped,
-                                 last_action="Deneme çevirisi", last_action_at=time.time())
+                                 last_action=label, last_action_at=time.time(),
+                                 resume_stamp=self._resume_stamp(game), written_at=time.time())
             self._translating = False
             self._emit_project(game["root"])
             message = f"{_n(done)} satır çevrildi, {_n(run_plan.skipped)} satır kaldı"
             self._status(message, "ok")
-            self._notify("Deneme çevirisi oyuna yazıldı",
+            self._notify("Deneme çevirisi oyuna yazıldı" if trial else "Seçilen dosyalar oyuna yazıldı",
                          f"{game['title']} · {message}. Oyunda bak; beğenirsen 'Kaldığı yerden devam et'.", "ok", "check")
+            self._safely(lambda: self._warn_if_running(game))
             self._ui.emit("done", {"written": written, "failed": len(failed), "took": took})
             return
         self._library.upsert(game["root"], status="translated", translated_at=time.time(), written=written,
                              last_action="Çeviri tamamlandı", last_action_at=time.time(),
                              last_result={"written": written, "failed": len(failed), "took": took},
-                             files_stamp=game_files_stamp(game["root"], game["type"]) or "")
+                             files_stamp=game_files_stamp(game["root"], game["type"]) or "",
+                             resume_stamp=self._resume_stamp(game), written_at=time.time())
         self._translating = False
         if analysis:    # oyun dosyaları artık çevrili: yeniden okunursa Türkçe metin "kaynak" sanılır
             game["analysis"] = analysis
@@ -2369,9 +2639,21 @@ class CapriBridge:
         message = f"{_n(written)} satır oyuna yazıldı · {format_duration(max(took, 1))}"
         self._status(message, "ok")
         self._notify("Çeviri tamamlandı", f"{game['title']} · {message}", "ok", "check")
+        self._safely(lambda: self._warn_if_running(game))
         self._safely(lambda: self._attention("done", "Çeviri tamamlandı", f"{game['title']} · {message}"))
         self._ui.emit("done", {"written": written, "failed": len(failed), "took": took})
         self._emit_stats()
+
+    def _warn_if_running(self, game: Dict[str, Any], before: bool = False) -> None:
+        """Oyun açıkken çevrildiyse: oyunlar (Ren'Py, RPG Maker, XUnity…) çeviriyi açılışta yükler. before: çeviri
+        başlarken; açık oyunun dosyaları kilitliyse yazma adımı başarısız olur."""
+        from game_scanner import running_under
+        running = running_under(Path(game["root"]))
+        if running and before:
+            self._notify("Oyun açık", "Çeviri bitince oyunun dosyaları değişecek. O zamana kadar oyunu kapat.", "warn", "alert")
+        elif running:
+            self._notify("Oyun hâlâ açık", f"{running[0]} çalışıyor. Çeviriyi görmek için oyunu kapatıp yeniden aç.",
+                         "warn", "alert")
 
     # ── Toplu çeviri ─────────────────────────────────────────────────────────
     def queue_state(self) -> Dict[str, Any]:
@@ -2504,7 +2786,7 @@ class CapriBridge:
 
     def _prepare_retranslation(self, game: Dict[str, Any]) -> bool:
         """Zaten çevrilmiş oyun baştan çevrilirken dosyaları değişen motorlarda önce orijinaller geri yüklenir."""
-        in_place = game["type"] in ("unity", "rpgmaker", "godot", "wolf", *KAG_ENGINES)
+        in_place = game["type"] in IN_PLACE_ENGINES
         if not self._ask("Baştan çevir", "Oyun orijinaline döndürülüp baştan çevrilecek; önbellekteki satırlar ücretsiz. "
                          "Devam edilsin mi?" if in_place else
                          "Oyun baştan çevrilecek; önbellekteki satırlar ücretsiz. Devam edilsin mi?"):
@@ -2514,13 +2796,70 @@ class CapriBridge:
             game.update(info=None, texts=None, skip_backup=True, restored_from=self._restore_originals(game))
         return True
 
+    def _begin_write(self, game: Dict[str, Any], label: str = "Çeviri oyuna yazılıyor") -> None:
+        """Yazma adımı. Başlangıç zamanı kaydedilir: yarıda kesilirse (elektrik, çökme) oyunda kalan yarım dosyalar
+        devam ederken tanınır ve önce orijinaller geri yüklenir (bkz. _prepare_resume)."""
+        self._library.upsert(game["root"], touch=False, write_started=time.time())
+        self._stage("write", label)
+
+    def _prepare_resume(self, game: Dict[str, Any], current: Dict[str, Any]) -> None:
+        """Deneme, dosya seçimi ya da yarıda kesilen çeviri sonrası devam. Dosyaları yerinde değişen motorlarda önce
+        orijinaller geri yüklenir; yoksa oyuna yazılmış çeviriler yeniden "kaynak" sayılıp bir kez daha çevrilir."""
+        backup = self._original_backup(game)
+        root = Path(game["root"])
+        if backup is None or not capri_changed(backup, root):
+            return
+        stamp, started = current.get("resume_stamp") or "", float(current.get("write_started") or 0)
+        if not stamp:
+            if not started or not changed_only_between(backup, root, started, started + WRITE_WINDOW):
+                return
+            self._log("Önceki çeviri oyuna yazılırken yarıda kesilmiş; orijinal dosyalardan yeniden yazılacak.")
+        self._stage("backup", "Orijinal dosyalar geri yükleniyor")
+        game.update(info=None, texts=None, skip_backup=True, restored_from=self._restore_originals(game))
+
+    def _game_updated(self, game: Dict[str, Any]) -> bool:
+        """Oyun, Capri son yazdıktan sonra değişmiş mi (mağaza güncellemesi)? Değiştiyse kütüphaneye işlenir: önceki
+        yedekler artık "orijinal" sayılmaz. Yalnızca oyunun dosyaları yerinde değişen motorlarda."""
+        if game["type"] not in IN_PLACE_ENGINES:
+            return False
+        current = self._library.get(game["root"]) or {}
+        status, last = current.get("status"), current.get("last_action")
+        if status == "translated":
+            changed = bool(current.get("files_stamp")) and current["files_stamp"] != game_files_stamp(game["root"], game["type"])
+            changed = changed or (bool(current.get("resume_stamp")) and current["resume_stamp"] != self._resume_stamp(game))
+        elif status == "paused":
+            changed = bool(current.get("resume_stamp")) and current["resume_stamp"] != self._resume_stamp(game)
+        else:
+            return status == "analyzed" and last == "Oyun güncellenmiş"       # analizde ya da açılışta fark edilmiş
+        if changed:
+            self._log("Oyun dosyaları son çeviriden sonra değişmiş: yeni sürüm kaynak olacak ve yeniden yedeklenecek.")
+            self._library.upsert(game["root"], touch=False, status="analyzed", files_changed_at=time.time(),
+                                 last_action="Oyun güncellenmiş", last_action_at=time.time())
+        return changed
+
+    def _keep_update(self, game: Dict[str, Any], current: Dict[str, Any]) -> int:
+        """Güncellenen oyun yeniden çevrilmeden önce: güncellemenin dokunmadığı, içinde eski çeviri duran dosyalar
+        orijinaline döner; yeni gelen dosyalar olduğu gibi kaynak olur. Döndürülen dosya sayısını verir."""
+        count = 0
+        backups = [b for b in list_game_backups(Path(game["root"])) if b.engine == game["type"]]
+        if backups:
+            count = restore_written(backups[0], Path(game["root"]), float(current.get("write_started") or 0),
+                                    float(current.get("written_at") or 0), self._log)
+        game.update(info=None, texts=None)
+        return count
+
+    def _resume_stamp(self, game: Dict[str, Any]) -> str:
+        """Kısmi çeviriden sonra oyunda bırakılan dosyaların parmak izi (yerinde yazılmayan motorda ya da yedek yoksa boş)."""
+        backup = self._original_backup(game) if game["type"] in IN_PLACE_ENGINES else None
+        return written_state(backup, Path(game["root"])) if backup else ""
+
     def _capri_changed(self, game: Dict[str, Any]) -> bool:
         """Kütüphane bilmese de (ör. yeni kurulum) oyun dosyaları Capri'nin orijinal yedeğinden farklı mı."""
-        if game["type"] not in ("unity", "rpgmaker", "godot", "wolf", *KAG_ENGINES):
+        if game["type"] not in IN_PLACE_ENGINES:
             return False
-        backups = [b for b in list_game_backups(Path(game["root"])) if b.engine == game["type"]]
+        backup = self._original_backup(game)
         try:
-            return bool(backups) and capri_changed(backups[-1], Path(game["root"]))
+            return backup is not None and capri_changed(backup, Path(game["root"]))
         except (OSError, ValueError):
             return False
 
@@ -2795,6 +3134,8 @@ class CapriBridge:
         with language_reference(info.game_dir, "english", self._log) as english:   # RPA içindeyse geçici çıkarılır
             if english is not None:
                 overlay_english_dialogue_sources(tl_dir, english, False, self._log)
+        if game.get("only_files"):
+            self._exclude_unchosen_scripts(info, tl_dir, set(game["only_files"]))
         self._stage("translate", f"{MODEL_LABELS[s['model']]} çeviriyor")
         written = translate_templates(
             tl_dir=tl_dir,
@@ -2838,6 +3179,16 @@ class CapriBridge:
                              "ayrıntı Teknik günlükte.", "warn", "alert")
         return written
 
+    def _exclude_unchosen_scripts(self, info: Any, tl_dir: Path, chosen: set) -> None:
+        """Dosya seçerek çeviri: seçilmeyen betiklerin şablonlarındaki satırlar bu çalışmada modele gitmez."""
+        from engine_renpy import collect_empty_entries, script_names, sources_outside
+        cache = _read_json(self._cache_path(), {})
+        entries, _unparsed = collect_empty_entries(tl_dir, cache if isinstance(cache, dict) else {})
+        known = {x["name"] for x in script_names(info)}
+        outside = sources_outside(entries, tl_dir, chosen & known, known)
+        translation_plan.current().exclude = outside
+        self._log(f"Dosya seçimi: {_n(len(chosen & known))} / {_n(len(known))} betik dosyası çevrilecek.")
+
     def _translate_unity(self, game: Dict[str, Any], failed: set) -> int:
         from engine_unity import detect_unity_game, extract_texts_unity, translate_texts_unity, write_translations_unity
         from unity_bepinex import generate_bepinex_autotranslator_config, is_bepinex_installed, sync_cache_to_bepinex
@@ -2851,13 +3202,18 @@ class CapriBridge:
             self._log(f"Hazır çeviri paketi (XUnity, {pack.lang}): {_n(len(pack.values))} metin bu paketten çevrilecek")
         unique = sorted({t.original for t in texts if t.original.strip()} | set(pack.values if pack else ()))
         # XUnity'nin oyunda görüp çeviremediği metinler (Passthrough kaydı): dosyalardan çıkarılamayanlar da çevrilir
-        import unity_xunity
         known = set(unique)
-        seen = [t for t in unity_xunity.seen_untranslated(info.root, s["target"])   # dil adları kendi kuralıyla
-                if t not in known and not language_code(t)] if is_bepinex_installed(info.root) else []
+        seen = self._unity_seen_untranslated(info, texts, pack) if is_bepinex_installed(info.root) else []
+        seen, numbered = self._unity_number_templates(seen)
         if seen:
             self._log(f"Oyunda görülüp çevrilmemiş {_n(len(seen))} metin de çevriliyor (XUnity kaydı)")
             unique = sorted(known | set(seen))
+        if game.get("only_files"):
+            from engine_unity import text_group
+            chosen = set(game["only_files"])
+            inside = {t.original for t in texts if text_group(t) in chosen}
+            translation_plan.current().exclude = set(unique) - inside
+            self._log(f"Dosya seçimi: {_n(len(chosen))} dosya çevrilecek; {_n(len(set(unique) - inside))} satır sonraya kaldı.")
         # İzin çeviriden önce istenir: "hayır" denirse boşuna API harcanmaz
         use_bridge = False
         # Utage gibi senaryosu dosyada açık oyunlar IL2CPP olsa da köprüye ihtiyaç duymaz
@@ -2898,7 +3254,7 @@ class CapriBridge:
         if templates and not use_bridge:
             texts = [t for t in texts if not unity_typed.is_joined(t)]
             unique = [u for u in unique if u not in templates or u in (pack.values if pack else ())]
-        if self._want_backup(game):
+        if self._want_backup(game) or game.get("restored_from"):
             from engine_unity import localization_outputs
             files = {info.root / t.source_file for t in texts if t.format_type == "tsv_file"}
             if info.resources_assets_path and any(t.source_file == "resources.assets" for t in texts):
@@ -2913,7 +3269,9 @@ class CapriBridge:
                 pack_backup, pack_created = unity_xunity.outputs(pack, s["target"])
                 files |= set(pack_backup)
                 loc_created = list(loc_created) + pack_created
-            if files or loc_created:
+            if game.get("restored_from"):     # orijinal yedekte olmayan, bu sürümde değişecek dosyalar eklenir
+                add_to_backup(game["restored_from"], info.root, sorted(files), self._log, loc_created)
+            elif files or loc_created:
                 self._stage("backup", "Orijinal dosyalar yedekleniyor")
                 create_game_backup(info.root, "unity", sorted(files), log=self._log, created=loc_created)
         self._stage("translate", f"{MODEL_LABELS[s['model']]} çeviriyor")
@@ -2938,7 +3296,7 @@ class CapriBridge:
             cache.load()
             cache.update(names)
             cache.save()
-        self._stage("write", "Çeviri oyuna yazılıyor")
+        self._begin_write(game)
         info.runtime_missing = set((self._library.get(game["root"]) or {}).get("runtime_missing") or "")
         written = write_translations_unity(info, translations, texts, self._log, target_lang=s["target"]) if texts else 0
         if pack:
@@ -2955,7 +3313,7 @@ class CapriBridge:
             if runtime_names:
                 self._log(f"Oyun kodunun çalışırken ürettiği {_n(len(runtime_names))} gün / ay adı XUnity'ye eklendi")
             written += sync_cache_to_bepinex(info.root, {**runtime_names, **translations}, target_lang=s["target"],
-                                             log=self._log, templates=templates)
+                                             log=self._log, templates=templates, numbered=numbered)
             generate_bepinex_autotranslator_config(info.root, target_lang=s["target"], source_lang=s["source"], log=self._log)
             if not written:
                 game["result_note"] = "BepInEx kuruldu. Oyunu açınca metinler yakalanır; çevrilecek satırlar oyunu oynadıkça oluşur."
@@ -3090,6 +3448,12 @@ class CapriBridge:
         self._safely(lambda: self._save_fit(game, text_fit.rpgm_limits(texts, info.data_dir, info.engine_type)))
         unique = list(dict.fromkeys(t.original for t in texts if t.original.strip()))
         sources = speaker_sources(unique)   # \name[勇者] satırları: ad ve gövde ayrı çevrilir
+        if game.get("only_files"):
+            chosen = set(game["only_files"])
+            inside = {t.original for t in texts if _rel_name(t.file_path, info.data_dir) in chosen}
+            outside = set(unique) - inside
+            translation_plan.current().exclude = set(speaker_sources(sorted(outside))) - set(speaker_sources(sorted(inside)))
+            self._log(f"Dosya seçimi: {_n(len(chosen))} dosya çevrilecek; {_n(len(outside))} satır sonraya kaldı.")
         self._stage("translate", f"{MODEL_LABELS[self._settings['model']]} çeviriyor")
         extra = "\n\n".join(x for x in (self._extra_instruction(), RPGM_EXTRA_INSTRUCTION) if x)
         speakers: Dict[str, str] = {}
@@ -3106,7 +3470,7 @@ class CapriBridge:
         if self._settings.get("quality_pass"):
             translations.update(self._quality_edits(sources, translations))
         translations = join_speaker(unique, translations)
-        self._stage("write", "Çeviri oyuna yazılıyor")
+        self._begin_write(game)
         game["texts"] = None
         game["analysis"] = None
         if rgss:
@@ -3235,6 +3599,12 @@ class CapriBridge:
         sources = list(dict.fromkeys(t.original for t in texts))
         if not sources:
             raise UserError("Oyuna yazılacak satır bulunamadı; oyunda değişiklik yapılmadı.")
+        if game.get("only_files"):
+            chosen = set(game["only_files"])
+            inside = {t.original for t in texts if text_file(t) in chosen}
+            translation_plan.current().exclude = set(sources) - inside
+            self._log(f"Dosya seçimi: {_n(len(chosen))} dosya çevrilecek; "
+                      f"{_n(len(set(sources) - inside))} satır sonraya kaldı.")
         source_lang = detect_source_language(sources, default_lang)
         if self._settings["model"] in TURKISH_ONLY_MODELS and source_lang != "en":
             raise UserError(f"{MODEL_LABELS[self._settings['model']]} yalnızca İngilizceden çevirir; bu oyunun dili "
@@ -3256,7 +3626,7 @@ class CapriBridge:
         self._learn_speed(game)
         if self._settings.get("quality_pass"):
             translations.update(self._quality_edits(sources, translations))
-        self._stage("write", write_label)
+        self._begin_write(game, write_label)
         game["texts"] = None
         game["analysis"] = None
         return write(translations)
@@ -3675,8 +4045,9 @@ class CapriBridge:
             flag = flagged(src, tr)
             items.append({"src": src, "tr": tr, "flag": flag,
                           "why": self._line_issues(src, tr, review, rules, limits, engine) if flag else []})
+        step = self._undo_step(path)
         return {"total": len(matches), "items": items, "offset": offset,
-                "model": model, "label": MODEL_LABELS.get(model, model)}
+                "model": model, "label": MODEL_LABELS.get(model, model), "undo": (step or {}).get("label") or ""}
 
     def _editor_data(self, path: Path) -> Tuple[Dict[str, str], Dict[str, bool]]:
         """Önbellek dosyası değişmedikçe bellekten gelir (büyük oyunlarda arama her tuşta dosya okumaz)."""
@@ -3740,24 +4111,81 @@ class CapriBridge:
                     results[model] = {"ok": False, "text": str(error), "latency": 0, "model": MODEL_LABELS.get(model, model)}
         return [{"id": model, **results[model]} for model in engines]
 
-    def editor_save(self, model: str, changes: Dict[str, str]) -> Dict[str, Any]:
+    def editor_save(self, model: str, changes: Dict[str, str], label: str = "Elle düzenleme") -> Dict[str, Any]:
         path = self._cache_path(model)
         cache: Dict[str, str] = _read_json(path, {})
         bad = [src for src, tr in changes.items() if tr and not prov.placeholders_valid(src, tr)]
         if bad:
             return {"ok": False, "msg": f"{len(bad)} satırda etiket/değişken eksik veya fazla: {bad[0][:60]}"}
-        fixes = {src: tr for src, tr in changes.items() if tr and cache.get(src) != tr}
-        cache.update({src: tr for src, tr in changes.items() if tr})
-        _write_json(path, cache, indent=None)
-        self._editor_cache = self._incons = None    # aynı anda iki yazımda dosya zamanı değişmeyebilir
+        fixes = self._commit_edits(path, cache, {src: tr for src, tr in changes.items() if tr}, label, done=changes)
         self._safely(lambda: self._learn_fixes(fixes))
-        review_file = review_path_for(path)
-        review = [r for r in _read_json(review_file, []) if r not in changes]
-        if review:
-            _write_json(review_file, review)
-        elif review_file.exists():
-            review_file.unlink()
         return {"ok": True, "msg": f"{len(changes)} satır kaydedildi."}
+
+    def _commit_edits(self, path: Path, cache: Dict[str, str], values: Dict[str, str], label: str,
+                      done: Optional[Iterable[str]] = None) -> Dict[str, str]:
+        """Editörden gelen değişiklikleri önbelleğe yazar ve geri alma geçmişine bir adım ekler. done: inceleme
+        listesinden düşecek satırlar (verilmezse değişenler). Değişen satırlar döner."""
+        changed = {src: tr for src, tr in values.items() if cache.get(src) != tr}
+        review_file = review_path_for(path)
+        review = _read_json(review_file, [])
+        gone = set(changed if done is None else done)
+        dropped = [r for r in review if r in gone]
+        if changed:
+            step = {"label": label, "time": int(time.time()),
+                    "lines": {src: [cache.get(src), tr] for src, tr in changed.items()}, "review": dropped}
+            cache.update(changed)
+            _write_json(path, cache, indent=None)
+            undo_file = undo_path_for(path)
+            history = _read_json(undo_file, [])
+            history = (history if isinstance(history, list) else [])[-(UNDO_STEPS - 1):] + [step]
+            while len(history) > 1 and sum(len(h.get("lines") or ()) for h in history) > UNDO_LINES:
+                history.pop(0)                   # büyük içe aktarmalar dosyayı şişirmesin: en eskiler düşer
+            _write_json(undo_file, history, indent=None)
+        if dropped:
+            left = [r for r in review if r not in gone]
+            if left:
+                _write_json(review_file, left)
+            elif review_file.exists():
+                review_file.unlink()
+        self._editor_cache = self._incons = None    # aynı anda iki yazımda dosya zamanı değişmeyebilir
+        return changed
+
+    def _undo_step(self, path: Path) -> Optional[Dict[str, Any]]:
+        history = _read_json(undo_path_for(path), [])
+        return history[-1] if isinstance(history, list) and history and isinstance(history[-1], dict) else None
+
+    def editor_undo(self, model: str) -> Dict[str, Any]:
+        """Editörde kaydedilen son değişikliği (elle düzenleme, bul ve değiştir, eşleme, içe aktarma, düzeltme) geri
+        alır. O adımdan sonra yeniden değişen satırlara (ör. yeni çeviri) dokunulmaz."""
+        path = self._cache_path(model)
+        undo_file = undo_path_for(path)
+        history = _read_json(undo_file, [])
+        if not isinstance(history, list) or not history:
+            return {"ok": False, "msg": "Geri alınacak değişiklik yok."}
+        step = history.pop()
+        cache: Dict[str, str] = _read_json(path, {})
+        restored = 0
+        for src, pair in (step.get("lines") or {}).items():
+            before, after = (list(pair) + [None, None])[:2]
+            if cache.get(src) != after:
+                continue                         # bu adımdan sonra yeniden değişmiş
+            if before is None:
+                cache.pop(src, None)
+            else:
+                cache[src] = before
+            restored += 1
+        if restored:
+            _write_json(path, cache, indent=None)
+        if step.get("review"):
+            review_file = review_path_for(path)
+            review = _read_json(review_file, [])
+            _write_json(review_file, review + [r for r in step["review"] if r not in set(review)])
+        if history:
+            _write_json(undo_file, history, indent=None)
+        elif undo_file.exists():
+            undo_file.unlink()
+        self._editor_cache = self._incons = None
+        return {"ok": True, "msg": f"Geri alındı: {step.get('label') or ''} ({_n(restored)} satır)"}
 
     def _review_sources(self, path: Path, cache: Dict[str, str]) -> Dict[str, List[str]]:
         """İncelenmesi gereken satırlar ve sorunları (editördeki turuncu satırlar), oyundaki sıralarıyla."""
@@ -3772,15 +4200,19 @@ class CapriBridge:
                     found[src] = issues
         return found
 
-    def editor_fix_review(self, model: str) -> bool:
+    def editor_fix_review(self, model: str, only: Optional[List[str]] = None) -> bool:
         """İncelenmeli satırları (çevrilmemiş, etiketi bozuk, terimi kayıp, kutuya sığmayan) sorunlarıyla birlikte bir
-        sohbet modeline düzelttirir. Düzeltmeler önbelleğe yazılır; oyuna uygulamak kullanıcının kararıdır."""
+        sohbet modeline düzelttirir. Düzeltmeler önbelleğe yazılır; oyuna uygulamak kullanıcının kararıdır. only
+        verilirse yalnızca o satırlar (Tutarsız sekmesindeki bir terim grubu)."""
         def task():
             from engine_renpy import quality_edit_pairs
             self._require_game()
             path = self._cache_path(model)
             cache: Dict[str, str] = _read_json(path, {})
             found = self._review_sources(path, cache)
+            if only is not None:
+                wanted = set(only)
+                found = {src: issues for src, issues in found.items() if src in wanted}
             if not found:
                 raise UserError("İncelenecek satır yok.")
             sources = list(found)[:REVIEW_FIX_LIMIT]
@@ -3801,17 +4233,8 @@ class CapriBridge:
                     continue                     # kısaltılması istenip kısalmayan öneri alınmaz
                 accepted[src] = candidate
             if accepted:
-                cache = _read_json(path, {})
-                cache.update(accepted)
-                _write_json(path, cache, indent=None)
                 fixed = {s for s, t in accepted.items() if not self._line_issues(s, t, set(), rules, limits, engine)}
-                review_file = review_path_for(path)
-                left = [r for r in _read_json(review_file, []) if r not in fixed]
-                if left:
-                    _write_json(review_file, left)
-                elif review_file.exists():
-                    review_file.unlink()
-            self._editor_cache = None
+                self._commit_edits(path, _read_json(path, {}), accepted, "İncelenmelileri düzelt", done=fixed)
             more = len(found) - len(sources)
             self._status(f"{_n(len(accepted))} satır düzeltildi.", "ok")
             self._notify(f"{_n(len(accepted))} / {_n(len(sources))} satır düzeltildi",
@@ -3846,9 +4269,16 @@ class CapriBridge:
             cache: Dict[str, str] = _read_json(self._cache_path(model), {})
             if not cache:
                 raise UserError("Bu model için önbellekte çeviri yok.")
+            if self._game_updated(game):
+                raise UserError("Oyun son çeviriden sonra güncellenmiş; eski dosyalar geri gelmesin diye düzenlemeler uygulanmadı. 'Çeviriyi başlat' ile yeni sürüme yaz (önbellekteki satırlar ücretsiz).")
+            self._library.upsert(game["root"], touch=False, write_started=time.time())
             written = getattr(self, f"_apply_{game['type']}")(game, cache)
-            if (self._library.get(game["root"]) or {}).get("status") == "translated":
-                self._library.upsert(game["root"], files_stamp=game_files_stamp(game["root"], game["type"]) or "")
+            status = (self._library.get(game["root"]) or {}).get("status")
+            if status == "translated":
+                self._library.upsert(game["root"], files_stamp=game_files_stamp(game["root"], game["type"]) or "",
+                                     resume_stamp=self._resume_stamp(game), written_at=time.time())
+            elif status == "paused":
+                self._library.upsert(game["root"], resume_stamp=self._resume_stamp(game), written_at=time.time())
             game["texts"] = None
             game["analysis"] = None
             self._status(f"Düzenlemeler uygulandı: {_n(written)} satır.", "ok")
@@ -3857,7 +4287,8 @@ class CapriBridge:
         return self._run_task("Uygulama", task)
 
     def _apply_renpy(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
-        from engine_renpy import analyze_game, decode_literal, encode_literal, find_source_before, last_literal_match
+        from engine_renpy import (PENDING_MARK, analyze_game, decode_literal, encode_literal, find_source_before,
+                                  last_literal_match)
         info = analyze_game(game["root"], self._log, language=renpy_language_name(self._settings["target"]))
         tl_dir = info.tl_dir
         if not tl_dir.is_dir():
@@ -3872,6 +4303,9 @@ class CapriBridge:
                     continue
                 ending = "\r\n" if raw.endswith("\r\n") else "\n" if raw.endswith("\n") else ""
                 body = raw[: -len(ending)] if ending else raw
+                pending = body.rstrip().endswith(PENDING_MARK.strip())   # çevrilemeyip kaynağıyla yazılmış satır
+                if pending:
+                    body = body.rstrip()[: -len(PENDING_MARK.strip())].rstrip()
                 match = last_literal_match(body)
                 if not match:
                     continue
@@ -3881,7 +4315,7 @@ class CapriBridge:
                     continue
                 source = find_source_before(lines, index)
                 wanted = cache.get(source) if source is not None else None
-                if wanted and wanted != current:
+                if wanted and (wanted != current or (pending and wanted != source)):   # elle düzeltme işareti kaldırır
                     lines[index] = body[: match.start()] + encode_literal(wanted) + body[match.end():] + ending
                     changed += 1
                     file_changed = True
@@ -3896,17 +4330,22 @@ class CapriBridge:
                              "ayrıntı Teknik günlükte.", "warn", "alert")
         return changed
 
-    def _restore_originals(self, game: Dict[str, Any]) -> Any:
+    def _original_backup(self, game: Dict[str, Any]) -> Any:
+        """Oyunun şimdiki sürümünün orijinal (en eski geçerli) yedeği; yoksa None."""
         backups = [b for b in list_game_backups(Path(game["root"])) if b.engine == game["type"]]
         changed_at = (self._library.get(game["root"]) or {}).get("files_changed_at") or 0
         if changed_at:     # oyun güncellendi: önceki yedekler eski sürümün dosyaları, geri yüklenirse oyunu bozar
             backups = [b for b in backups if b.path.exists() and b.path.stat().st_mtime >= changed_at]
-        if not backups:
+        return backups[-1] if backups else None      # liste yeniden eskiye: en eski = orijinal
+
+    def _restore_originals(self, game: Dict[str, Any]) -> Any:
+        backup = self._original_backup(game)
+        if backup is None:
             raise UserError("Orijinal yedek yok; düzenlemeler için 'Çeviriyi başlat'ı kullan (önbellekteki satırlar ücretsiz).")
-        ok, _count, msg = restore_game_backup(backups[-1], Path(game["root"]), log=self._log)  # en eski = orijinal
+        ok, _count, msg = restore_game_backup(backup, Path(game["root"]), log=self._log)
         if not ok:
-            raise (UserError if msg.startswith("Yedek doğrulanamadı") else RuntimeError)(msg)
-        return backups[-1]
+            raise (UserError if msg == FILES_IN_USE or msg.startswith("Yedek doğrulanamadı") else RuntimeError)(msg)
+        return backup
 
     def _apply_unity(self, game: Dict[str, Any], cache: Dict[str, str]) -> int:
         from engine_unity import detect_unity_game, extract_texts_unity, write_translations_unity
@@ -4150,7 +4589,8 @@ class CapriBridge:
         if not self._game:
             self._toast("Önce bir proje aç.", "warn")
             return False
-        result = self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=("CSV tablosu (*.csv;*.tsv;*.txt)",))             if self._window else None
+        result = self._window.create_file_dialog(webview.FileDialog.OPEN,
+                                                 file_types=("CSV tablosu (*.csv;*.tsv;*.txt)",)) if self._window else None
         if not result:
             return False
         return self._apply_csv_file(Path(result[0]), model or self._settings["model"])
@@ -4176,13 +4616,7 @@ class CapriBridge:
             return False
         changes = result["changes"]
         if changes:
-            cache.update(changes)
-            _write_json(cache_path, cache, indent=None)
-            remaining = [r for r in review if r not in changes]
-            if remaining:
-                _write_json(review_file, remaining)
-            elif review_file.exists():
-                review_file.unlink()
+            self._commit_edits(cache_path, cache, changes, "Tablo içe aktarma", done=changes)
         self._notify("Tablo içe aktarıldı",
                      f"{_n(len(changes))} satır güncellendi · {_n(result['unchanged'])} değişmedi · "
                      f"{_n(result['unknown'])} bu oyunda yok. Oyuna yazmak için 'Oyuna uygula'.", "ok", "archive")
@@ -4203,7 +4637,8 @@ class CapriBridge:
         cache, _flags = self._editor_data(self._cache_path(model))
         changes = editor_tools.find_replace(cache, find, repl, case=case, whole=whole)
         if apply:
-            return {**(self.editor_save(model, changes) if changes else {"ok": True, "msg": "Değişiklik yok."}),
+            return {**(self.editor_save(model, changes, "Bul ve değiştir") if changes else
+                       {"ok": True, "msg": "Değişiklik yok."}),
                     "count": len(changes)}
         return {"ok": True, "count": len(changes),
                 "samples": [{"src": src, "old": cache[src], "new": new} for src, new in list(changes.items())[:40]]}
@@ -4214,11 +4649,12 @@ class CapriBridge:
         import editor_tools
         path = self._cache_path(model)
         cache, _flags = self._editor_data(path)
-        key = (str(path), _mtime_ns(path))
+        terms = self._project_glossary().get("terms") or {}
+        key = (str(path), _mtime_ns(path), tuple(sorted((str(k), str(v)) for k, v in terms.items())))
         held = self._incons
         if held and held[0] == key:
             return held[1]
-        groups = editor_tools.inconsistent_groups(cache)
+        groups = term_rules(terms).groups(cache) + editor_tools.inconsistent_groups(cache)
         self._incons = (key, groups)
         return groups
 
@@ -4227,7 +4663,7 @@ class CapriBridge:
         import editor_tools
         cache = _read_json(self._cache_path(model), {})
         changes = editor_tools.unify(cache, sources, chosen)
-        return self.editor_save(model, changes) if changes else {"ok": True, "msg": "Değişiklik yok."}
+        return self.editor_save(model, changes, "Hepsini eşle") if changes else {"ok": True, "msg": "Değişiklik yok."}
 
     def editor_export_tmx(self, model: str = "") -> Optional[str]:
         """Çeviri belleğini TMX 1.4 olarak dışa aktarır (başka çeviri araçlarında kullanılabilir)."""
@@ -4277,7 +4713,7 @@ class CapriBridge:
         cache = _read_json(self._cache_path(model), {})
         good = {s: t for s, t in pairs.items() if prov.placeholders_valid(s, t) and cache.get(s) != t}
         if good:
-            self.editor_save(model, good)
+            self.editor_save(model, good, "Çeviri belleği içe aktarma")
         self._notify("Çeviri belleği içe aktarıldı",
                      f"{_n(len(good))} satır alındı · {_n(len(pairs) - len(good))} aynı ya da etiketi uyuşmadığı için alınmadı.",
                      "ok" if good else "warn", "archive")
@@ -4413,9 +4849,7 @@ class CapriBridge:
             return False
         safe, rejected = patch_safety.filter_translations(translations, self._game["type"])
         cache_path = self._cache_path()
-        cache = _read_json(cache_path, {})
-        cache.update(safe)
-        _write_json(cache_path, cache)
+        self._commit_edits(cache_path, _read_json(cache_path, {}), safe, "Yama içe aktarma", done=())
         title = str(manifest.get("title", ""))[:120]
         self._notify("Yama içe aktarıldı",
                      f"{_n(len(safe))} satır ({title}). 'Çeviriyi başlat' ile oyuna uygula — "
@@ -4702,30 +5136,52 @@ class CapriBridge:
             self._log(f"Pencere listesi alınamadı: {exc}")
             found = []
         if self._ocr_hwnd not in {w["hwnd"] for w in found}:
-            self._ocr_hwnd = None
+            self._ocr_hwnd = match_window(found, self._settings.get("ocr_window_title") or "")
         return {"windows": found, "selected": self._ocr_hwnd or 0}
 
     def ocr_set_window(self, hwnd: int = 0) -> bool:
-        self._ocr_hwnd = int(hwnd or 0) or None
+        self._remember_window(int(hwnd or 0) or None)
         return True
+
+    def _remember_window(self, hwnd: Optional[int]) -> None:
+        """Seçilen pencere ve başlığı (ayarlara yazılır: oyun kapanıp açılınca aynı başlıklı pencere yine seçilir)."""
+        from ocr import Win32Windows
+        self._ocr_hwnd = hwnd
+        try:
+            title = Win32Windows().title(hwnd).strip() if hwnd else ""
+        except Exception:
+            title = ""
+        if title != self._settings.get("ocr_window_title"):
+            self._settings.update(ocr_window_title=title, ocr_window_area=[])
+            save_settings(self._settings)
+
+    def _ocr_window(self) -> Optional[int]:
+        """Seçili oyun penceresi; kapanmışsa aynı başlıkla yeniden açılmış olanı (yoksa None)."""
+        from ocr import Win32Windows, list_windows
+        try:
+            if self._ocr_hwnd and Win32Windows().alive(self._ocr_hwnd):
+                return self._ocr_hwnd
+            title = self._settings.get("ocr_window_title") or ""
+            self._ocr_hwnd = match_window(list_windows(), title) if title else None
+        except Exception:
+            self._ocr_hwnd = None
+        return self._ocr_hwnd
 
     def _ocr_target(self, rect: Tuple[int, int, int, int]) -> Optional[int]:
         """Seçili oyun penceresi alanı içeriyorsa onun tanıtıcısı: alan yalnız o pencerenin görüntüsünden okunur."""
         from ocr import Win32Windows
-        if not self._ocr_hwnd:
+        hwnd = self._ocr_window()
+        if not hwnd:
             return None
-        api = Win32Windows()
-        if not api.alive(self._ocr_hwnd):
-            self._ocr_hwnd = None
-            return None
-        left, top, right, bottom = api.rect(self._ocr_hwnd)
+        left, top, right, bottom = Win32Windows().rect(hwnd)
         cx, cy = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
-        return self._ocr_hwnd if left <= cx < right and top <= cy < bottom else None
+        return hwnd if left <= cx < right and top <= cy < bottom else None
 
-    def ocr_auto_region(self, hwnd: int = 0) -> Dict[str, Any]:
-        """Seçilen oyun penceresinde altyazıyı / diyalog kutusunu bulur ve o alanı canlı izlemeye sabitler."""
-        from ocr import OCR, capture_window, find_subtitle_area
-        hwnd = int(hwnd or self._ocr_hwnd or 0)
+    def ocr_area_preview(self, hwnd: int = 0, search: bool = False) -> Dict[str, Any]:
+        """Oyun penceresinin görüntüsü ve izlenecek alan önerisi (pencereye oranla x, y, genişlik, yükseklik). Alan bu
+        pencerede daha önce ayarlandıysa odur; yoksa (ya da `search`) altyazı aranır, bulunmazsa alt kısım önerilir."""
+        from ocr import DEFAULT_AREA, OCR, capture_window, find_subtitle_area
+        hwnd = int(hwnd or self._ocr_window() or 0)
         if not hwnd:
             return {"ok": False, "error": self._tr("Önce oyun penceresini seç.")}
         ok, msg = OCR.available()
@@ -4735,16 +5191,59 @@ class CapriBridge:
             shot = capture_window(hwnd)
             if shot is None:
                 return {"ok": False, "error": self._tr("Pencere okunamadı; küçültülmüş ya da kapanmış olabilir.")}
-            area = find_subtitle_area(OCR.recognize(shot, self._settings["source"]).lines, shot.width, shot.height)
+            if hwnd != self._ocr_hwnd:
+                self._remember_window(hwnd)
+            area, origin = None if search else self._saved_area(), "saved"
+            if area is None:
+                found = find_subtitle_area(OCR.recognize(shot, self._settings["source"]).lines, shot.width, shot.height)
+                area, origin = DEFAULT_AREA, "none"
+                if found:
+                    w, h = shot.width, shot.height
+                    area, origin = (found[0] / w, found[1] / h, found[2] / w, found[3] / h), "found"
+            self._ocr_preview = (hwnd, shot)
+            uri = "data:image/jpeg;base64," + base64.b64encode(shot.to_jpeg(80, 1280)).decode("ascii")
+            return {"ok": True, "image": uri, "area": list(area), "origin": origin, "text": self.ocr_area_text(list(area))}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
-        if not area:
-            return {"ok": False, "error": self._tr("Pencerede altyazı bulunamadı. Oyunda bir konuşma ekrandayken yeniden dene.")}
-        rect = (shot.left + area[0], shot.top + area[1], area[2], area[3])
-        self._ocr_hwnd = hwnd
+
+    def _saved_area(self) -> Optional[Tuple[float, ...]]:
+        """Seçili pencerede en son izlenen alan (ayarlar elle bozulmuşsa None)."""
+        from ocr import clean_area
+        return clean_area(self._settings.get("ocr_window_area"))
+
+    def ocr_area_text(self, area: List[float]) -> str:
+        """Önizleme görüntüsünde bu alandan okunan yazı: alan ayarlanırken doğru yerin seçildiği görülür."""
+        from ocr import OCR, area_pixels, clean_area
+        cleaned = clean_area(area)
+        if not self._ocr_preview or not cleaned:
+            return ""
+        shot = self._ocr_preview[1]
+        x, y, w, h = area_pixels(cleaned, shot.width, shot.height)
+        try:
+            return OCR.recognize(shot.crop(x, y, x + w, y + h), self._settings["source"]).text
+        except Exception as exc:
+            self._log(f"Alan önizlemesi okunamadı: {exc}")
+            return ""
+
+    def ocr_area_watch(self, area: Optional[List[float]] = None) -> bool:
+        """Önizlemede ayarlanan alanı canlı izlemeye sabitler ve bu pencere için hatırlar; alan verilmezse vazgeçilir."""
+        from ocr import Win32Windows, area_pixels, clean_area
+        preview, self._ocr_preview = self._ocr_preview, None      # büyük görüntü bellekte kalmasın
+        cleaned = clean_area(area)
+        if not preview or not cleaned:
+            return False
+        hwnd, shot = preview
+        left, top, right, bottom = shot.left, shot.top, shot.left + shot.width, shot.top + shot.height
+        api = Win32Windows()
+        if api.alive(hwnd) and not api.minimized(hwnd):           # önizleme açıkken pencere taşınmış olabilir
+            left, top, right, bottom = api.rect(hwnd)
+        x, y, w, h = area_pixels(cleaned, right - left, bottom - top)
+        self._settings["ocr_window_area"] = [round(v, 5) for v in cleaned]
+        save_settings(self._settings)
+        rect = (left + x, top + y, w, h)
         self._ocr_last_rect = rect
         self._ocr_start_pin(rect)
-        return {"ok": True, "rect": list(rect)}
+        return True
 
     def ocr_cancel(self) -> None:
         if self._ocr_win:
@@ -5476,13 +5975,18 @@ class CapriBridge:
             chosen = next((b for b in backups if str(b.path) == path), None) if path else backups[0]
             if not chosen:
                 raise UserError("Seçilen yedek bulunamadı.")
-            if not self._ask("Yedeği geri yükle",
+            updated = not path and self._game_updated(game)      # eski sürümün yedeği yeni sürümü bozmasın
+            if not self._ask("Yedeği geri yükle", "Oyun son çeviriden sonra güncellenmiş. Yalnızca içinde çeviri kalan dosyalar orijinaline dönecek; güncellemenin getirdiği dosyalara dokunulmayacak. Devam edilsin mi?"
+                             if updated else
                              f"{chosen.date_str} tarihli yedek ({chosen.file_count} dosya) oyun klasörüne geri "
                              "yüklenecek. Devam edilsin mi?"):
                 return
-            ok, count, msg = restore_game_backup(chosen, Path(game["root"]), log=self._log)
+            if updated:
+                ok, count, msg = True, self._keep_update(game, self._library.get(game["root"]) or {}), ""
+            else:
+                ok, count, msg = restore_game_backup(chosen, Path(game["root"]), log=self._log)
             if not ok:
-                raise (UserError if msg.startswith("Yedek doğrulanamadı") else RuntimeError)(msg)
+                raise (UserError if msg == FILES_IN_USE or msg.startswith("Yedek doğrulanamadı") else RuntimeError)(msg)
             game["texts"] = None
             game["analysis"] = None
             self._library.upsert(game["root"], status="restored", last_action="Orijinal dosyalara dönüldü", last_action_at=time.time())

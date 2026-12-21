@@ -128,6 +128,7 @@ class UnityGameInfo:
     tmp_glyphs: Set[int] = field(default_factory=set)       # bu fontların içerdiği karakterler (birleşim)
     typed_counts: Dict[str, int] = field(default_factory=dict)   # bileşen metinleri: fsm / ui / xml (unity_typed)
     typed_reader_missing: bool = False   # bileşen okuyucusu gerekli ama kurulu değil
+    scenes: List[str] = field(default_factory=list)         # sahne adları, numara sırasıyla (bkz. scene_names)
     runtime_missing: Set[str] = field(default_factory=set)   # oyunda çalışırken fontta bulunamayan harfler (Player.log)
 
 
@@ -403,6 +404,61 @@ def extract_texts_unity(info: UnityGameInfo, log: LogFn = print) -> List[UnityTe
 
     log(f"Toplam çıkarılan metin girdisi: {len(items)}")
     return items
+
+
+# ── Dosya seçerek çeviri ─────────────────────────────────────────────────────────
+_NAMED_TEXT = ("tsv", "raw", "tsv_col")       # asset_name'i TextAsset'in kendi adı olan biçimler
+
+
+def text_group(item: UnityTextItem) -> str:
+    """"Dosya seç" listesinde metnin ait olduğu satır: dosya; TextAsset'lerde dosya/varlık adı (bütün senaryo tek bir
+    resources.assets'te olabilir), tek dosyada paketlenmiş oyunda (data.unity3d) paketin içindeki dosya."""
+    source = item.source_file.replace("\\", "/")
+    if item.format_type in _NAMED_TEXT:
+        return f"{source}/{item.asset_name}" if item.asset_name else source
+    parts = item.asset_name.split(":")
+    if source.lower().endswith(".unity3d") and len(parts) == 3 and parts[1]:
+        return f"{source}/{parts[1]}"
+    return source
+
+
+def build_scenes(obj: Any) -> List[str]:
+    """BuildSettings nesnesindeki sahne adları (level3 dosyası listenin 3. sahnesidir). Yalnızca etiket olarak
+    kullanılır; okunamazsa boş döner."""
+    try:
+        data = obj.read()
+        return [Path(str(s)).stem for s in getattr(data, "scenes", None) or getattr(data, "levels", None) or []]
+    except Exception:
+        return []
+
+
+def scene_names(info: UnityGameInfo) -> Dict[int, str]:
+    """Sahne numarası → adı. Tek paketli oyunda (data.unity3d) adlar metinler çıkarılırken okunmuştur; diğerlerinde
+    globalgamemanagers'tan okunur."""
+    if info.scenes:
+        return dict(enumerate(info.scenes))
+    path = next((p for p in (info.data_dir / "globalgamemanagers", info.data_dir / "mainData") if p.is_file()), None)
+    if path is None:
+        return {}
+    try:
+        info.scenes = next((build_scenes(o) for o in UnityPy.load(str(path)).objects if o.type.name == "BuildSettings"), [])
+    except Exception:              # adlar yalnızca etikettir; okunamazsa dosya adıyla yetinilir
+        pass
+    return dict(enumerate(info.scenes))
+
+
+def file_groups(info: UnityGameInfo, items: List[UnityTextItem]) -> List[Dict[str, Any]]:
+    """Seçilebilecek dosyalar: {name, lines (benzersiz satır), label (sahne adı)}; sahneler numara sırasıyla önce."""
+    lines: Dict[str, Set[str]] = {}
+    for item in items:
+        if item.original.strip():
+            lines.setdefault(text_group(item), set()).add(item.original)
+    number = {name: int(m.group(1)) for name in lines
+              if (m := re.search(r"(?:^|/)(?:level|sharedassets)(\d+)(?:\.assets)?(?:/|$)", name))}
+    scenes = scene_names(info) if number else {}
+    natural = lambda name: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", name)]
+    order = sorted(lines, key=lambda name: (name not in number, number.get(name, 0), natural(name)))
+    return [{"name": name, "lines": len(lines[name]), "label": scenes.get(number.get(name, -1), "")} for name in order]
 
 
 # ── Çalışma anında .NET'in ürettiği metinler ──────────────────────────────────────
@@ -1095,8 +1151,7 @@ def write_translations_unity(
             if assets_modified:
                 log(f"{info.resources_assets_path.name} kaydediliyor...")
                 new_asset_bytes = env.file.save()
-                with open(info.resources_assets_path, "wb") as f:
-                    f.write(new_asset_bytes)
+                _replace_file(info.resources_assets_path, new_asset_bytes)
                 log(f"Başarıyla kaydedildi: {info.resources_assets_path.name} (Boyut: {len(new_asset_bytes):,} bayt)")
 
         except Exception as e:

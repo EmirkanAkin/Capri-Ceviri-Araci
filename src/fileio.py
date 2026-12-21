@@ -8,6 +8,7 @@ yolunda geçici dosya silinir.
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 from typing import BinaryIO, Callable, Optional, Union
 
@@ -56,4 +57,14 @@ def atomic_write_text(path: Union[str, Path], text: str, encoding: str = "utf-8"
     return atomic_write(path, text.encode(encoding), durable=durable)
 
 
-__all__ = ["atomic_write", "atomic_write_text", "temp_path"]
+def copy_durable(source: Union[str, Path], target: Union[str, Path]) -> Path:
+    """Dosyayı tarihiyle kopyalar ve diske işler (fsync): kopya güvendeyken asıl dosya değiştirilebilir."""
+    with open(source, "rb") as src, open(target, "wb") as out:
+        shutil.copyfileobj(src, out, 1 << 20)
+        out.flush()
+        os.fsync(out.fileno())
+    shutil.copystat(source, target)
+    return Path(target)
+
+
+__all__ = ["atomic_write", "atomic_write_text", "copy_durable", "temp_path"]

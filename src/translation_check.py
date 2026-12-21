@@ -200,6 +200,9 @@ class Vocabulary:
         self.capitals: Dict[str, int] = {}              # bütün büyük harfli sözcükler
         self.words: Dict[str, int] = {}                 # küçük harfli sözcükler
         self.roots: Dict[str, int] = {}                 # uyuma uymayan sözcüklerin ilk dört harfi (ödünç kökler)
+        # Sık geçenlerin dizini: her satırda bütün sözlüğü taramamak için (büyük oyunda on binlerce sözcük)
+        self._frequent_names: set = set()               # en az NAME_MIN geçen adlar
+        self._frequent_words: Dict[str, set] = {}       # ünsüz iskeleti → en az WORD_MIN geçen uyumlu sözcükler
         for text in texts:
             self.add(text)
 
@@ -212,9 +215,13 @@ class Vocabulary:
                 if stem[:1].isupper():
                     self.capitals[stem] = self.capitals.get(stem, 0) + 1
                     if not start:
-                        self.names[stem] = self.names.get(stem, 0) + 1
+                        self.names[stem] = count = self.names.get(stem, 0) + 1
+                        if count == self.NAME_MIN:
+                            self._frequent_names.add(stem)
                 elif len(word) >= 3:
-                    self.words[word] = self.words.get(word, 0) + 1
+                    self.words[word] = count = self.words.get(word, 0) + 1
+                    if count == self.WORD_MIN and _harmonic(word):
+                        self._frequent_words.setdefault(_skeleton(word), set()).add(word)
                     if self.harmony and len(word) >= 5 and not _harmonic(word):
                         self.roots[word[:4]] = self.roots.get(word[:4], 0) + 1
 
@@ -226,27 +233,30 @@ class Vocabulary:
         sayılmaz."""
         low_source = _lower(source)
         out = []
-        with self._lock:
-            names, words, roots = dict(self.names), dict(self.words), dict(self.roots)
-        for word, start in _words(target):
-            stem = _stem(word)
-            if _lower(stem) in low_source or _interjection(stem):
-                continue
-            if stem[:1].isupper():
-                if start or names.get(stem, 0) > 1 or words.get(_lower(stem), 0) > 1:
+        with self._lock:       # yalnızca okunur; paralel işçiler aynı anda ekleyebilir
+            names, words, roots = self.names, self.words, self.roots
+            for word, start in _words(target):
+                stem = _stem(word)
+                if _lower(stem) in low_source or _interjection(stem):
                     continue
-                if any(count >= self.NAME_MIN and _close(stem, other) and not _suffix_only(stem, other)
-                       for other, count in names.items()):
-                    out.append(word)
-            elif (self.harmony and len(word) >= 5 and words.get(word, 0) <= 1 and not _harmonic(word)
-                  and roots.get(word[:4], 0) <= 1):
-                if any(count >= self.WORD_MIN and _harmonic(other) and _substituted(word, other)
-                       for other, count in words.items()):
-                    out.append(word)
+                if stem[:1].isupper():
+                    if start or names.get(stem, 0) > 1 or words.get(_lower(stem), 0) > 1:
+                        continue
+                    if any(_close(stem, other) and not _suffix_only(stem, other) for other in self._frequent_names):
+                        out.append(word)
+                elif (self.harmony and len(word) >= 5 and words.get(word, 0) <= 1 and not _harmonic(word)
+                      and roots.get(word[:4], 0) <= 1):
+                    # yalnızca ünlüsü değişmiş eşin ünsüz iskeleti aynıdır ("ereba" / "araba": *r*b*)
+                    if any(_substituted(word, other) for other in self._frequent_words.get(_skeleton(word), ())):
+                        out.append(word)
         return out
 
 
 _VOWELS = _FRONT | _BACK
+
+
+def _skeleton(word: str) -> str:
+    return "".join("*" if ch in _VOWELS else ch for ch in word)
 
 
 def _substituted(word: str, other: str) -> bool:
@@ -418,5 +428,44 @@ def rank(models: List[str]) -> List[str]:
     return sorted(models, key=unreliable)
 
 
+# ── Çevrilemeyen satırlar ────────────────────────────────────────────────────────
+# Çeviri sonunda çevrilemeyen satırlar küçük partilerle bir kez daha istenir: ağ kopması, zaman aşımı ya da sunucu
+# hatası bir partinin bütün satırlarını düşürür, birkaç dakika sonra çoğu çevrilir. Kalanların nedeni günlüğe yazılır.
+RETRY_BATCH = 8
+RETRY_LIMIT = 2000
+BLOCKED, BAD_ANSWER, TAGS, CHECK, NETWORK = ("içerik filtresi", "geçersiz yanıt", "etiket bozuk",
+                                             "dil / alfabe denetimi", "bağlantı / sunucu hatası")
+
+
+class Failed(set):
+    """Çevrilemeyen satırlar kümesi; reasons: satır → neden (BLOCKED, NETWORK…). Uygulama bunu çeviri motorlarına
+    failed_out olarak verir; sonuç bildirimi nedene göre öneride bulunur."""
+
+    def __init__(self, items: Iterable[str] = ()):
+        super().__init__(items)
+        self.reasons: Dict[str, str] = {}
+
+
+def keep_reasons(failed: set, reasons: Dict[str, str]) -> None:
+    """Motorun topladığı nedenleri (düz küme verildiyse hiçbir şey yapmaz) çevrilemeyen satırlar için saklar."""
+    if isinstance(failed, Failed):
+        failed.reasons.update((src, why) for src, why in reasons.items() if src in failed)
+
+
+def mostly_blocked(failed: set) -> bool:
+    """Çevrilemeyen satırların en az yarısı içerik filtresine takıldı mı (yeniden denemek işe yaramaz)."""
+    reasons = getattr(failed, "reasons", {})
+    return bool(failed) and 2 * sum(1 for src in failed if reasons.get(src) == BLOCKED) >= len(failed)
+
+
+def failure_summary(reasons: Dict[str, str], failed: Iterable[str]) -> str:
+    """"içerik filtresi: 3, etiket bozuk: 1" — çevrilemeyen satırların nedenleri, sık olan önce."""
+    counts: Dict[str, int] = {}
+    for src in failed:
+        why = reasons.get(src) or BAD_ANSWER
+        counts[why] = counts.get(why, 0) + 1
+    return ", ".join(f"{why}: {n}" for why, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+
+
 __all__ = ["problem", "acceptable_retry", "garbled", "changed_names", "better_retry", "Vocabulary", "record", "unreliable",
-           "rank", "SOURCE_LANGUAGE"]
+           "rank", "SOURCE_LANGUAGE", "failure_summary", "Failed", "keep_reasons", "mostly_blocked"]

@@ -724,16 +724,6 @@ def get_model_info(kind: str, base_dir: Path) -> ModelInfo:
     )
 
 
-def ollama_service_running() -> bool:
-    """Ollama servisinin çalışıp çalışmadığını kontrol et."""
-    try:
-        import urllib.request as _req
-        with _req.urlopen("http://127.0.0.1:11434/api/tags", timeout=2) as r:
-            return r.status == 200
-    except Exception:
-        return False
-
-
 # Uygulama dil kodu → NLLB-200 (FLORES-200) kodu
 NLLB_LANG_CODES = {
     "tr": "tur_Latn", "en": "eng_Latn", "es": "spa_Latn", "ru": "rus_Cyrl", "de": "deu_Latn",
